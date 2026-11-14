@@ -1,0 +1,1 @@
+# manufacturing-ai-assistant-sidep
