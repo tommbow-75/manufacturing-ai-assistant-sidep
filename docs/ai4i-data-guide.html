@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI4I 資料說明</title>
+<style>
+:root {
+  --bg: #f7f7f5; --surface: #ffffff; --text: #1f2328; --muted: #5b636e;
+  --border: #e2e4e8; --accent: #1f6feb; --accent-soft: #e8f0fe;
+  --warn: #9a6700; --warn-soft: #fff4d6; --sim: #8250df; --sim-soft: #f3ecff;
+  --code-bg: #f0f1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --surface: #171a21; --text: #e6e8eb; --muted: #9aa3ad;
+    --border: #2a2f3a; --accent: #58a6ff; --accent-soft: #15253d;
+    --warn: #e3b341; --warn-soft: #2b2410; --sim: #c297ff; --sim-soft: #251a3a;
+    --code-bg: #20242d;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1115; --surface: #171a21; --text: #e6e8eb; --muted: #9aa3ad;
+  --border: #2a2f3a; --accent: #58a6ff; --accent-soft: #15253d;
+  --warn: #e3b341; --warn-soft: #2b2410; --sim: #c297ff; --sim-soft: #251a3a;
+  --code-bg: #20242d;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  line-height: 1.7; font-size: 16px;
+}
+main { max-width: 960px; margin: 0 auto; padding: 32px 16px 64px; }
+header h1 { font-size: 1.9rem; margin: 0 0 4px; }
+header p { color: var(--muted); margin: 0; }
+nav { margin: 20px 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+nav a {
+  font-size: .9rem; color: var(--accent); text-decoration: none;
+  background: var(--accent-soft); padding: 4px 10px; border-radius: 999px;
+}
+section {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 20px 22px; margin-top: 20px;
+}
+h2 { font-size: 1.3rem; margin: 0 0 12px; }
+h3 { font-size: 1.05rem; margin: 20px 0 8px; }
+p { margin: 8px 0; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.stat { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.stat b { display: block; font-size: 1.5rem; }
+.stat span { color: var(--muted); font-size: .9rem; }
+.table-wrap { overflow-x: auto; margin: 8px 0; }
+table { border-collapse: collapse; width: 100%; font-size: .93rem; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .88em;
+  background: var(--code-bg); padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+}
+pre {
+  background: var(--code-bg); padding: 12px 14px; border-radius: 8px; overflow-x: auto;
+  font-size: .88rem; margin: 8px 0;
+}
+pre code { background: none; padding: 0; white-space: pre; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+.callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+.callout.sim { border-color: var(--sim); background: var(--sim-soft); }
+.tag {
+  display: inline-block; font-size: .75rem; padding: 0 8px; border-radius: 999px;
+  border: 1px solid currentColor; margin-left: 4px; white-space: nowrap;
+}
+.tag.sim { color: var(--sim); }
+.tag.target { color: var(--accent); }
+.tag.key { color: var(--warn); }
+.row-sample { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.row-sample div {
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-width: 88px;
+}
+.row-sample small { display: block; color: var(--muted); font-size: .75rem; }
+.er { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 8px; }
+.entity { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.entity h4 { margin: 0; padding: 8px 12px; background: var(--accent-soft); font-size: .95rem; }
+.entity ul { list-style: none; margin: 0; padding: 8px 12px; font-size: .85rem; }
+.entity li { padding: 2px 0; }
+.entity li em { color: var(--muted); font-style: normal; }
+ol, ul { padding-left: 22px; }
+footer { color: var(--muted); font-size: .85rem; margin-top: 28px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>AI4I 2020 資料說明</h1>
+  <p>製造現場 AI 助理｜資料層參考文件 · 版本 2026-11-15</p>
+</header>
+
+<nav>
+  <a href="#overview">概覽</a>
+  <a href="#analogy">這是什麼機台</a>
+  <a href="#sample">讀一筆資料</a>
+  <a href="#columns">欄位字典</a>
+  <a href="#failures">故障模式</a>
+  <a href="#features">衍生特徵</a>
+  <a href="#quality">資料品質檢查</a>
+  <a href="#schema">資料庫規劃（草案）</a>
+  <a href="#next">對後續工作的意義</a>
+</nav>
+
+<section id="overview">
+  <h2>1. 概覽</h2>
+  <div class="stats">
+    <div class="stat"><b>10,000</b><span>筆資料（列）</span></div>
+    <div class="stat"><b>14</b><span>個欄位</span></div>
+    <div class="stat"><b>≈ 3.4%</b><span>故障比例（極度不平衡）</span></div>
+    <div class="stat"><b>5</b><span>種故障模式</span></div>
+  </div>
+  <div class="callout warn">
+    <b>合成資料（synthetic）。</b>作者依「規則＋隨機雜訊」產生資料，用來模擬真實工業情境。
+    因此每種故障都有明確成因可以解釋，但資料<b>沒有機台編號、也沒有時間戳記</b>。
+  </div>
+  <p>來源：UCI Machine Learning Repository #601（作者 Stephan Matzka）。下載方式與授權見 <code>docs/data-sources.md</code>。</p>
+</section>
+
+<section id="analogy">
+  <h2>2. 這是什麼機台？用 PCB 現場來想</h2>
+  <p>資料模擬的是一台<b>銑削類加工機</b>。可以把它想成 PCB 廠的<b>鑽孔機／成型機</b>：</p>
+  <ul>
+    <li>主軸以某個<b>轉速</b>旋轉，刀具切削材料時需要<b>扭力</b>。</li>
+    <li>刀具越用越鈍：<b>刀具磨耗</b>就像鑽針壽命，到了就要換。</li>
+    <li>加工會發熱，要靠散熱讓<b>製程溫度</b>維持在比室溫高一點的範圍。</li>
+  </ul>
+  <div class="callout">每一列 = 加工一個產品時，記下的一組<b>機台狀態</b>，加上當下<b>有沒有故障</b>。</div>
+</section>
+
+<section id="sample">
+  <h2>3. 讀一筆資料</h2>
+  <pre><code>UDI,Product ID,Type,Air temperature [K],Process temperature [K],Rotational speed [rpm],Torque [Nm],Tool wear [min],Machine failure,TWF,HDF,PWF,OSF,RNF
+1,M14860,M,298.1,308.6,1551,42.8,0,0,0,0,0,0,0</code></pre>
+  <div class="row-sample">
+    <div><small>UDI</small>1</div>
+    <div><small>產品序號</small>M14860</div>
+    <div><small>品質等級</small>M（中）</div>
+    <div><small>環境溫度</small>298.1 K ≈ 25 °C</div>
+    <div><small>製程溫度</small>308.6 K ≈ 35.5 °C</div>
+    <div><small>轉速</small>1551 rpm</div>
+    <div><small>扭力</small>42.8 Nm</div>
+    <div><small>刀具磨耗</small>0 min（新刀）</div>
+    <div><small>是否故障</small>0（正常）</div>
+    <div><small>五種故障模式</small>全為 0</div>
+  </div>
+  <p>白話：一支剛換上的新刀，在室溫 25 °C、製程溫度 35.5 °C 下，以 1551 rpm、42.8 Nm 加工一個中等級產品，沒有發生故障。</p>
+  <p>溫度換算：<code>°C = K − 273.15</code>。</p>
+</section>
+
+<section id="columns">
+  <h2>4. 欄位字典</h2>
+  <p>「資料庫欄位名稱」是 ETL 清洗後預計使用的名稱：去掉空格與括號，單位寫進名稱裡。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>原始欄位</th><th>資料庫欄位名稱</th><th>型別</th><th>單位</th><th>意義</th></tr></thead>
+    <tbody>
+      <tr><td><code>UDI</code></td><td><code>udi</code> <span class="tag key">主鍵</span></td><td>整數</td><td>—</td><td>流水號 1–10000，每筆唯一。ETL 用它判斷「是不是同一筆」</td></tr>
+      <tr><td><code>Product ID</code></td><td><code>product_id</code></td><td>文字</td><td>—</td><td>產品序號，例如 <code>M14860</code>；開頭字母＝品質等級</td></tr>
+      <tr><td><code>Type</code></td><td><code>quality_type</code></td><td>L / M / H</td><td>—</td><td>品質等級。L 約 50%、M 約 30%、H 約 20%</td></tr>
+      <tr><td><code>Air temperature [K]</code></td><td><code>air_temp_k</code></td><td>小數</td><td>K</td><td>環境（廠房）溫度，約 300 K（≈ 27 °C）上下</td></tr>
+      <tr><td><code>Process temperature [K]</code></td><td><code>process_temp_k</code></td><td>小數</td><td>K</td><td>製程溫度，約為環境溫度 + 10 K</td></tr>
+      <tr><td><code>Rotational speed [rpm]</code></td><td><code>rotational_speed_rpm</code></td><td>整數</td><td>rpm</td><td>主軸每分鐘轉速</td></tr>
+      <tr><td><code>Torque [Nm]</code></td><td><code>torque_nm</code></td><td>小數</td><td>N·m</td><td>主軸扭力（切削的「力道」），約 40 Nm 上下</td></tr>
+      <tr><td><code>Tool wear [min]</code></td><td><code>tool_wear_min</code></td><td>整數</td><td>分鐘</td><td>目前這支刀累積使用時間；換刀後歸零</td></tr>
+      <tr><td><code>Machine failure</code></td><td><code>machine_failure</code> <span class="tag target">預測目標</span></td><td>0 / 1</td><td>—</td><td>這次加工是否故障</td></tr>
+      <tr><td><code>TWF</code></td><td><code>twf</code></td><td>0 / 1</td><td>—</td><td>刀具磨耗故障（Tool Wear Failure）</td></tr>
+      <tr><td><code>HDF</code></td><td><code>hdf</code></td><td>0 / 1</td><td>—</td><td>散熱故障（Heat Dissipation Failure）</td></tr>
+      <tr><td><code>PWF</code></td><td><code>pwf</code></td><td>0 / 1</td><td>—</td><td>功率異常（Power Failure）</td></tr>
+      <tr><td><code>OSF</code></td><td><code>osf</code></td><td>0 / 1</td><td>—</td><td>過負荷（Overstrain Failure）</td></tr>
+      <tr><td><code>RNF</code></td><td><code>rnf</code></td><td>0 / 1</td><td>—</td><td>隨機故障（Random Failure）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout warn">
+    <b>預測時不能用的欄位：</b><code>TWF</code>～<code>RNF</code> 是「故障發生後才知道的原因」。
+    如果把它們當成模型輸入，等於偷看答案，這叫<b>資料洩漏（data leakage）</b>。這是面試常考題。
+  </div>
+</section>
+
+<section id="failures">
+  <h2>5. 五種故障模式</h2>
+  <p>任何一種故障模式成立，<code>Machine failure</code> 就是 1。規則摘自資料集作者的說明，細節以 UCI 頁面原文為準。</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>代碼</th><th>名稱</th><th>發生條件</th><th>PCB 現場類比</th></tr></thead>
+    <tbody>
+      <tr><td><b>TWF</b></td><td>刀具磨耗</td><td>刀具使用到約 200–240 分鐘時，隨機在「換刀」與「斷刀」之間二選一</td><td>鑽針超過壽命還繼續用</td></tr>
+      <tr><td><b>HDF</b></td><td>散熱</td><td>製程溫度與環境溫度的差 &lt; 8.6 K，<b>而且</b>轉速 &lt; 1380 rpm</td><td>散熱不良，熱量散不出去</td></tr>
+      <tr><td><b>PWF</b></td><td>功率異常</td><td>功率（扭力 × 角速度）&lt; 3500 W 或 &gt; 9000 W</td><td>主軸出力太低切不動，或太高超載</td></tr>
+      <tr><td><b>OSF</b></td><td>過負荷</td><td>刀具磨耗 × 扭力 &gt; 門檻：L 是 11,000、M 是 12,000、H 是 13,000（min·Nm）</td><td>舊刀還硬切高負荷；規格越高的產品門檻越高</td></tr>
+      <tr><td><b>RNF</b></td><td>隨機</td><td>約 0.1% 機率發生，與任何參數無關</td><td>無法預測的意外</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>值得注意：多數故障都是<b>兩個變數一起看</b>才成立，例如「溫差＋轉速」、「磨耗 × 扭力」。這直接影響下一節的特徵設計。</p>
+</section>
+
+<section id="features">
+  <h2>6. 衍生特徵（模型階段會用到）</h2>
+  <p>原始欄位不一定能直接表達故障規則。依物理意義算出新的欄位，模型會更容易學到規律：</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>特徵</th><th>算法</th><th>對應的故障</th></tr></thead>
+    <tbody>
+      <tr><td><code>temp_diff_k</code></td><td>製程溫度 − 環境溫度</td><td>HDF</td></tr>
+      <tr><td><code>power_w</code></td><td>扭力 × 轉速 × 2π ÷ 60</td><td>PWF</td></tr>
+      <tr><td><code>strain_min_nm</code></td><td>刀具磨耗 × 扭力</td><td>OSF</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>例如第 1 筆：功率 = 42.8 × 1551 × 2π ÷ 60 ≈ <b>6,952 W</b>，落在 3,500–9,000 W 之間，所以沒有功率異常。</p>
+</section>
+
+<section id="quality">
+  <h2>7. ETL 要做的資料品質檢查</h2>
+  <p>下列都是「要去檢查」的項目，實際有沒有問題，要跑過資料才知道：</p>
+  <ol>
+    <li><b>缺值</b>：每個欄位都不應該是空的。</li>
+    <li><b>型別</b>：數字欄位要能轉成數字；<code>Type</code> 只能是 L、M、H。</li>
+    <li><b>範圍</b>：溫度、轉速、扭力、刀具磨耗都不能是負數，也不能高得離譜。</li>
+    <li><b>重複</b>：<code>UDI</code> 不可重複。</li>
+    <li><b>一致性</b>：<code>Product ID</code> 開頭字母要和 <code>Type</code> 一致；製程溫度應高於環境溫度。</li>
+    <li><b>標籤一致性</b>：有故障模式為 1 的資料，<code>Machine failure</code> 是否也是 1？反過來，<code>Machine failure</code> = 1 的資料，是否至少有一種故障模式為 1？（特別注意 RNF。）</li>
+  </ol>
+  <p>不通過的資料<b>不會讓整批中斷</b>：會連同原因寫進「壞資料表」，其他資料照常載入。</p>
+  <h3>自己驗證看看（在專案根目錄、啟用 venv 後執行）</h3>
+  <pre><code>python3 -c "
+import pandas as pd
+df = pd.read_csv('data/raw/ai4i2020.csv')
+modes = df[['TWF','HDF','PWF','OSF','RNF']]
+print('故障但沒有任何模式:', ((df['Machine failure']==1) &amp; (modes.sum(axis=1)==0)).sum())
+print('有模式但沒標故障:', ((df['Machine failure']==0) &amp; (modes.sum(axis=1)&gt;0)).sum())
+print('同時多種模式:', (modes.sum(axis=1)&gt;1).sum())
+"</code></pre>
+</section>
+
+<section id="schema">
+  <h2>8. 資料庫規劃（草案，尚待確認）</h2>
+  <div class="callout sim">
+    <b>此節為提案，尚未定案。</b>紫色 <span class="tag sim">模擬</span> 標籤的欄位不在原始資料裡，是為了展示「機台／時間趨勢」而衍生的，會在文件與 README 中明確標示。
+  </div>
+  <div class="er">
+    <div class="entity">
+      <h4>machines</h4>
+      <ul>
+        <li><code>machine_id</code> <em>PK，如 M01–M10</em> <span class="tag sim">模擬</span></li>
+        <li><code>machine_name</code></li>
+      </ul>
+    </div>
+    <div class="entity">
+      <h4>sensor_readings</h4>
+      <ul>
+        <li><code>udi</code> <em>PK</em></li>
+        <li><code>machine_id</code> <em>FK → machines</em> <span class="tag sim">模擬</span></li>
+        <li><code>reading_ts</code> <span class="tag sim">模擬</span></li>
+        <li><code>product_id</code>、<code>quality_type</code></li>
+        <li>五個感測欄位（第 4 節）</li>
+        <li><code>machine_failure</code>＋五個故障模式</li>
+        <li><code>row_hash</code> <em>判斷內容是否改變</em></li>
+        <li><code>etl_run_id</code> <em>FK → etl_runs</em></li>
+      </ul>
+    </div>
+    <div class="entity">
+      <h4>etl_runs</h4>
+      <ul>
+        <li><code>run_id</code> <em>PK</em></li>
+        <li><code>source_file</code>、<code>file_hash</code></li>
+        <li><code>started_at</code>、<code>finished_at</code>、<code>status</code></li>
+        <li>讀取／新增／更新／退回筆數</li>
+      </ul>
+    </div>
+    <div class="entity">
+      <h4>etl_rejects</h4>
+      <ul>
+        <li><code>reject_id</code> <em>PK</em></li>
+        <li><code>run_id</code> <em>FK → etl_runs</em></li>
+        <li><code>raw_line</code> <em>原始那一列</em></li>
+        <li><code>reason</code> <em>被退回的原因</em></li>
+      </ul>
+    </div>
+  </div>
+  <p>關聯：一台機台有多筆感測資料；一次 ETL 執行會寫入多筆資料，也可能退回多筆壞資料。</p>
+  <h3>待決定</h3>
+  <ol>
+    <li><b>機台編號怎麼分配</b>：A. 依序平均分配（最單純）；或 B. 固定亂數種子、有偏重地分配，讓 M03 後段分到較多故障，方便展示「3 號機良率下降」。兩者都<b>不修改</b>任何感測數值與故障標記。</li>
+    <li><b>時間範圍</b>：約 7 天（每筆間隔 1 分鐘）或約 30 天。</li>
+    <li><b>只保留清洗後的資料表</b>（不另存原始資料表），壞資料進 <code>etl_rejects</code>。</li>
+  </ol>
+</section>
+
+<section id="next">
+  <h2>9. 這份資料對後續工作的意義</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>階段</th><th>會用到的觀念</th></tr></thead>
+    <tbody>
+      <tr><td>ETL（M1）</td><td>型別轉換、範圍檢查、壞資料隔離、用 <code>udi</code> 保證重跑不重複寫入</td></tr>
+      <tr><td>模型（M2）</td><td>衍生特徵、排除會洩漏答案的欄位、只有 3.4% 是故障的不平衡資料</td></tr>
+      <tr><td>評估（M2）</td><td>全部猜「不會故障」就有 96.6% 準確率，但毫無用處 → 改看召回率、精確率、PR-AUC</td></tr>
+      <tr><td>MCP 助理（M3）</td><td>依機台、時間查詢故障率，再搭配 SOP 解釋可能原因</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="callout">RNF（隨機故障）在參數上沒有任何徵兆，模型本來就抓不到。面試時能說清楚「哪些錯誤是模型的問題、哪些是資料本身就無法預測」，會很加分。</div>
+</section>
+
+<footer>製造現場 AI 助理 · 資料層參考文件</footer>
+</main>
+</body>
+</html>
