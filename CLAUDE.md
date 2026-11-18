@@ -67,7 +67,6 @@
 - NoSQL 示範：MongoDB 或 Redis
 - Embedding 模型（需考慮中文 SOP）
 - 桌機 GPU 型號與 VRAM：`<GPU_MODEL> / <VRAM_GB>`（待我補充，影響 Ollama 模型選擇）
-- 「機台編號／良率」的資料對應方式：AI4I 只有 `Product ID` 與品質等級 `Type`（L/M/H），沒有機台編號與良率欄位；若要支援「3 號機良率下降」這類問題，需要設計衍生欄位（例如以規則或亂數種子指派 `machine_id`、以時間窗計算故障率當良率代理指標），並在 `docs/schema.md` 與 README 明確標示為模擬欄位。
 
 ## 開發環境
 
@@ -82,6 +81,7 @@
 ├── CLAUDE.md
 ├── README.md
 ├── docker-compose.yml
+├── db/init/         # MySQL 初始化 SQL（容器首次啟動執行）
 ├── .env.example
 ├── data/
 │   ├── raw/          # 原始資料（不進 git）
@@ -107,6 +107,11 @@
 - **RAG（rag/）**：SOP 切塊 → embedding → 向量庫；15–20 組「問題 → 應命中文件」量測 top-k 命中率；能說明切塊大小、重疊、embedding 選擇、檢索失敗原因。
 - **MCP（mcp_server/）**：三工具；目標能回答跨工具問題，例如「3 號機良率下降，可能是什麼原因？」。
 - **地端推論**：Ollama benchmark（模型、量化、VRAM、延遲、tokens/s）寫入 `docs/local-llm-benchmark.md`；能口述 vLLM 批次與 KV cache 概念。
+
+## 已確認的設計
+
+- 資料表設計見 `docs/schema.md`（2026-11-18 確認）：只存清洗後資料＋`etl_rejects`；`udi` 為主鍵；冪等用 `ON DUPLICATE KEY UPDATE` + `row_hash`。
+- 模擬欄位：`machine_id` 1–10（有偏重分配，3 號機後段故障較多）、`reading_ts` 自 2026-10-01 起每筆 1 分鐘（約 7 天）。只新增欄位，不改感測值與標記。
 
 ## 資料集
 

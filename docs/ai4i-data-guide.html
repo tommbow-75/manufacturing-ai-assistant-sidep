@@ -104,7 +104,7 @@ footer { color: var(--muted); font-size: .85rem; margin-top: 28px; text-align: c
   <a href="#failures">故障模式</a>
   <a href="#features">衍生特徵</a>
   <a href="#quality">資料品質檢查</a>
-  <a href="#schema">資料庫規劃（草案）</a>
+  <a href="#schema">資料庫規劃</a>
   <a href="#next">對後續工作的意義</a>
 </nav>
 
@@ -242,15 +242,15 @@ print('同時多種模式:', (modes.sum(axis=1)&gt;1).sum())
 </section>
 
 <section id="schema">
-  <h2>8. 資料庫規劃（草案，尚待確認）</h2>
+  <h2>8. 資料庫規劃（2026-11-18 已確認）</h2>
   <div class="callout sim">
-    <b>此節為提案，尚未定案。</b>紫色 <span class="tag sim">模擬</span> 標籤的欄位不在原始資料裡，是為了展示「機台／時間趨勢」而衍生的，會在文件與 README 中明確標示。
+    <b>完整設計見 <code>docs/schema.md</code>。</b>紫色 <span class="tag sim">模擬</span> 標籤的欄位不在原始資料裡，是為了展示「機台／時間趨勢」而衍生的，會在文件與 README 中明確標示。
   </div>
   <div class="er">
     <div class="entity">
       <h4>machines</h4>
       <ul>
-        <li><code>machine_id</code> <em>PK，如 M01–M10</em> <span class="tag sim">模擬</span></li>
+        <li><code>machine_id</code> <em>PK，整數 1–10（「3 號機」= 3）</em> <span class="tag sim">模擬</span></li>
         <li><code>machine_name</code></li>
       </ul>
     </div>
@@ -287,11 +287,11 @@ print('同時多種模式:', (modes.sum(axis=1)&gt;1).sum())
     </div>
   </div>
   <p>關聯：一台機台有多筆感測資料；一次 ETL 執行會寫入多筆資料，也可能退回多筆壞資料。</p>
-  <h3>待決定</h3>
+  <h3>已確認的決定</h3>
   <ol>
-    <li><b>機台編號怎麼分配</b>：A. 依序平均分配（最單純）；或 B. 固定亂數種子、有偏重地分配，讓 M03 後段分到較多故障，方便展示「3 號機良率下降」。兩者都<b>不修改</b>任何感測數值與故障標記。</li>
-    <li><b>時間範圍</b>：約 7 天（每筆間隔 1 分鐘）或約 30 天。</li>
-    <li><b>只保留清洗後的資料表</b>（不另存原始資料表），壞資料進 <code>etl_rejects</code>。</li>
+    <li><b>機台編號：方案 B</b>。固定亂數種子、有偏重地分配：從第 4 天起，3 號機分到故障資料的機率由 0 線性升到 0.4，看起來像「3 號機良率逐漸下降」。<b>不修改</b>任何感測數值與故障標記。</li>
+    <li><b>時間範圍：約 7 天</b>。從 2026-10-01 00:00 起，每筆間隔 1 分鐘。</li>
+    <li><b>只保留清洗後的資料表</b>，壞資料進 <code>etl_rejects</code>。</li>
   </ol>
 </section>
 
