@@ -8,7 +8,6 @@
 
 **What to build:** 擁有者在 Claude Desktop 設定好 MCP server（透過 `wsl` 指令以 stdio 啟動）後，用中文問「3 號機最近一週的故障率是多少？」或「上次 ETL 有幾筆被退回？」，Claude 會自己寫 SELECT、呼叫 `query_sql` 並根據結果回答。寫入語句、多句 SQL、非白名單資料表、超時查詢都會被擋下，並回傳 LLM 看得懂的錯誤訊息。
 
-- [ ] 確認擁有者已安裝 Claude Desktop，且免費方案可以使用本機 MCP server（未討論的假設 1）
 - [ ] 唯讀帳號只對 `sensor_readings`、`machines`、`etl_runs`、`prediction_logs` 有 SELECT 權限，由資料庫初始化建立，密碼只放環境變數（D31）
 - [ ] 用 `sqlglot` 檢查只有一句 SELECT；強制最多 200 筆；5 秒逾時；每次呼叫完整寫入日誌
 - [ ] 工具說明附資料表說明（欄位意義、模擬欄位標註、品質報告欄位）
