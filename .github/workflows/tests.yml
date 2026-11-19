@@ -16,9 +16,9 @@ jobs:
       # Fail instead of skip when MySQL is missing: CI must really run the integration tests.
       REQUIRE_INTEGRATION: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
