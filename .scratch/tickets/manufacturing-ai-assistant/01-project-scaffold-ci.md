@@ -3,7 +3,7 @@
 **Branch:** feat/v0.1.0-project-scaffold-ci
 **Blocked by:** None
 **Blocks:** 02 ETL 增量與冪等載入、09 SOP 範本與 MVP 文件
-**Status:** todo
+**Status:** doing
 **學習目標:** 測試分層（單元 vs 整合）與 CI：把「在我電腦上能跑」變成「在乾淨環境也能跑」。
 
 **What to build:** 擁有者用一個指令跑完所有測試：MySQL 沒啟動時，整合測試自動略過並說明原因；MySQL 啟動後，整合測試連上獨立的 `factory_test` 資料庫並通過。推上 GitHub 後，Actions 自動啟動 MySQL 跑同一套測試，README 顯示測試狀態徽章。所有連線設定由一個共用的設定載入模組從環境變數讀取，後續每個模組都透過它取得設定。
