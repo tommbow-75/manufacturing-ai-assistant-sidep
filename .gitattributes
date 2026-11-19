@@ -1,0 +1,9 @@
+# Normalize line endings to LF so files behave the same on Windows, WSL and Docker.
+* text=auto eol=lf
+*.sh  text eol=lf
+*.sql text eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
+*.zip binary

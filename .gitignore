@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data (raw datasets are downloaded, never committed)
+data/raw/*
+!data/raw/.gitkeep
