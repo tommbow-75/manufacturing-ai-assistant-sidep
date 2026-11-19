@@ -1,6 +1,6 @@
 # CLAUDE.md — 製造現場 AI 助理（Manufacturing AI Assistant）
 
-> 完整背景、職缺對應與里程碑細節見 `docs/project-brief.md`。本檔只放每次工作都要遵守的規則與速查資訊。
+> 完整背景、職缺對應與里程碑細節見 `docs/project-brief.md`。**所有設計決策見 `docs/decision-tree.md`（D1–D42）**，實作前先查對應的決策。本檔只放每次工作都要遵守的規則與速查資訊。
 
 ## 專案定位
 
@@ -28,7 +28,10 @@
    - 「面試官可能追問的 3 個問題」＋建議回答方向，並同步寫入 `docs/interview-notes.md`
 3. **小步前進**：一次只做一個可驗證的步驟，完成後告訴我如何自己跑起來驗證。
 4. **不過度設計**：優先標準函式庫與少量成熟套件。**不使用 LangChain / LlamaIndex 等大型框架**，除非我明確同意。新增任何相依套件前先說明理由。
-5. **不做深度學習訓練**；以傳統 ML（scikit-learn）為主。
+5. **不做深度學習訓練**；以傳統 ML（scikit-learn）為主。只「使用」現成模型（embedding、LLM），不訓練。
+6. **機器學習觀念教學分兩層**：系統設計提問時簡單引導（2–3 句）；程式實作時深入講解（白話、類比、實例、自我檢查題）。`decision-tree.md` 中標 📌 的項目要特別深入講。
+7. **不談時程與工時**：時程由擁有者自行控管。
+8. **不使用中國的模型**（LLM、embedding 皆然）；例外只在 D40 檢查點由擁有者決定。
 
 ## 每個模組的完成定義（Definition of Done）
 
@@ -51,22 +54,25 @@
 | 層 | 選擇 |
 |---|---|
 | 語言 | Python 3.11+ |
-| 資料庫 | MySQL 8（主）；NoSQL 僅輕量示範 |
-| ML | pandas、scikit-learn（LogReg baseline → RandomForest → Gradient Boosting） |
+| 資料庫 | MySQL 8.4（主）；MongoDB（M4，對話紀錄） |
+| ETL | 內建 `csv` + PyMySQL + python-dotenv |
+| ML | pandas、scikit-learn（LogReg → RandomForest → Gradient Boosting）；Pipeline + joblib |
 | 服務 | FastAPI（`/predict`、`/health`、`/metrics`） |
 | 儀表板 | Streamlit |
-| 部署 | Docker + docker-compose（API + MySQL 一鍵啟動） |
-| MCP | 官方 Python SDK（`mcp`），工具：`query_sql`、`predict`、`search_sop` |
-| 地端 LLM | Ollama（小型量化模型） |
-| 測試 | pytest |
+| 向量庫 | Qdrant（docker-compose） |
+| Embedding | `granite-embedding` 多語言版 via Ollama（暫定，D24） |
+| 地端 LLM | Ollama（docker-compose + GPU）；非中國模型（D40） |
+| MCP | 官方 Python SDK；工具：`query_sql`、`predict_machine_risk`、`predict`、`search_sop`；MVP 用 stdio + Claude Desktop |
+| M4 client | 自寫工具呼叫循環 + 薄介面；先接 `claude-sonnet-5-5`，`.env` 切換 Ollama（暫定，D40） |
+| 工作流 | n8n + Mailpit |
+| 部署 | Docker Compose（以 profiles 分組） |
+| 測試／CI | pytest（單元 + MySQL 整合）、GitHub Actions |
 
-## 待決定（遇到時先問我，不要自行選定）
+## 📍 實作時必須停下來確認的檢查點
 
-- 向量庫：Chroma 或 Qdrant
-- 工作流平台：n8n 或 Dify
-- NoSQL 示範：MongoDB 或 Redis
-- Embedding 模型（需考慮中文 SOP）
-- 桌機 GPU 型號與 VRAM：`<GPU_MODEL> / <VRAM_GB>`（待我補充，影響 Ollama 模型選擇）
+- **D40／D24**：實作到 M4 client 時，重新確認是否使用 Claude API（費用），或改回 Qwen + bge-m3（推翻不用中國模型的原則）。
+- **D18**：ETL 品質報告出爐後，若「Machine failure=1 但無任何故障模式」筆數遠多於預期，回頭討論改採 B。
+- `decision-tree.md`「未討論的假設」各項，到相關模組時逐一確認。
 
 ## 開發環境
 
@@ -90,6 +96,7 @@
 │   ├── project-brief.md       # 原始專案說明（完整版）
 │   ├── data-sources.md
 │   ├── schema.md              # 含 ER 圖（Mermaid）
+│   ├── decision-tree.md       # 系統設計決策（D1–D42）
 │   ├── experiments.md
 │   ├── local-llm-benchmark.md
 │   └── interview-notes.md     # 各模組面試追問清單
@@ -116,7 +123,7 @@
 ## 資料集
 
 1. **AI4I 2020 Predictive Maintenance**（UCI）— 主資料集，預測性維護。
-2. **SECOM**（UCI）— 半導體製程，高維度＋極度不平衡，展示清洗與特徵篩選。
+2. **SECOM**（UCI）— 延到 M5 選做（D5）。
 
 ## 里程碑
 
@@ -130,7 +137,6 @@
 
 **MVP 最低標準（12/10）**：資料進庫 → 可用的預測 API → RAG 能回答 SOP 問題 → 至少一個 MCP 工具被 LLM 成功呼叫 → README 可讓別人照著跑起來。時間不夠時，其餘功能一律延後，優先守住這條主線。
 
-每週投入約 12–15 小時；提案時請估計工時，超出就先提出縮減方案。
 
 ## 範圍外
 
