@@ -1,7 +1,7 @@
 # 10: SOP 範本、MVP 文件與格式檢查器
 
 **Branch:** feat/v0.3.0-sop-template-checker
-**Blocked by:** 01 ETL 最窄路徑（含專案骨架、測試分層與 CI）
+**Blocked by:** 01 ETL 最窄路徑
 **Status:** todo
 **學習目標:** 為檢索而設計的文件結構：固定格式的 metadata 與章節，如何讓之後的切塊和過濾變簡單。
 

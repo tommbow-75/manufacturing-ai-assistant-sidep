@@ -1,6 +1,6 @@
 # 03: ETL 增量跳過與交易保證
 
-**Branch:** feat/v0.1.2-etl-incremental-transaction
+**Branch:** feat/v0.1.3-etl-incremental-transaction
 **Blocked by:** 02 ETL 驗證分級與退回
 **Status:** todo
 **學習目標:** 「增量」與「冪等」的差別，以及交易如何保證一次執行只有「完整成功」或「完全沒發生」。

@@ -4,7 +4,7 @@
 
 ## 跟舊版（`manufacturing-ai-assistant/`）的差異
 
-- **取消純環境 Setup 票**：舊 01「專案骨架與 CI」併入新 01「ETL 最窄路徑」。第一張票就要產出看得見的功能，地基順便打好。
+- **舊 01「專案骨架與 CI」已完成**（分支 `feat/v0.1.0-project-scaffold-ci`），新版直接沿用，不另立票；新 01「ETL 最窄路徑」在它之上，第一張票就產出看得見的功能。因為 `v0.1.0` 已被骨架分支使用，M1 的票從 `v0.1.1` 起編。
 - **ETL 拆得更細**：舊 02 拆成「最窄路徑 → 驗證與退回 → 增量跳過與交易」三張，每張都能獨立驗收。
 - **新增 `chore` 類型**：MVP 交付（16）與作品集打磨（24）以文件和驗收為主，改用 `chore`。
 - **引用 ADR 編號**，並把「未討論的假設」1、4、5、6 分配到對應的票。
@@ -21,10 +21,10 @@
 
 | # | 票 | 里程碑 | Branch | Blocked by |
 |---|---|---|---|---|
-| 01 | ETL 最窄路徑（含骨架、測試分層與 CI） | M1 | `feat/v0.1.0-etl-minimal-load` | None |
-| 02 | ETL 驗證分級與退回 | M1 | `feat/v0.1.1-etl-validation-rejects` | 01 |
-| 03 | ETL 增量跳過與交易保證 | M1 | `feat/v0.1.2-etl-incremental-transaction` | 02 |
-| 04 | ETL 資料品質報告 | M1 | `feat/v0.1.3-etl-quality-report` | 02 |
+| 01 | ETL 最窄路徑 | M1 | `feat/v0.1.1-etl-minimal-load` | 舊 01（已完成） |
+| 02 | ETL 驗證分級與退回 | M1 | `feat/v0.1.2-etl-validation-rejects` | 01 |
+| 03 | ETL 增量跳過與交易保證 | M1 | `feat/v0.1.3-etl-incremental-transaction` | 02 |
+| 04 | ETL 資料品質報告 | M1 | `feat/v0.1.4-etl-quality-report` | 02 |
 | 05 | 基準模型訓練管線 | M2 | `feat/v0.2.0-baseline-training` | 04 |
 | 06 | 模型選擇與成本法門檻 | M2 | `feat/v0.2.1-model-selection-threshold` | 05 |
 | 07 | 預測 API 與容器化 | M2 | `feat/v0.2.2-predict-api` | 06 |
@@ -50,6 +50,7 @@
 
 ```mermaid
 graph LR
+    S[舊 01 骨架與 CI ✅] --> 01
     01 --> 02 --> 03
     02 --> 04 --> 05 --> 06 --> 07 --> 08
     07 --> 09
@@ -86,7 +87,7 @@ graph LR
 | 📍 D40／D24 是否續用 Claude API 與非中國模型 | 18 |
 | 🧭 待走訪分支：MCP HTTP 存取控制／對話記憶／n8n 摘要細節／SECOM 範圍／demo 腳本 | 17／18／21／23／24 |
 | 未討論的假設 1（Claude Desktop） | 13 |
-| 未討論的假設 2（AI4I 授權）、6（Python 版本） | 01 |
+| 未討論的假設 2（AI4I 授權）、6（WSL 的 Python 版本） | 01 |
 | 未討論的假設 3（標記不一致筆數） | 04 |
 | 未討論的假設 4、5（記憶體、GPU 支援） | 20 |
 | 未討論的假設 8（SOP 不含真實機密） | 10 |

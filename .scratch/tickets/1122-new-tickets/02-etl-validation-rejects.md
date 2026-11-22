@@ -1,7 +1,7 @@
 # 02: ETL 驗證分級與退回
 
-**Branch:** feat/v0.1.1-etl-validation-rejects
-**Blocked by:** 01 ETL 最窄路徑（含專案骨架、測試分層與 CI）
+**Branch:** feat/v0.1.2-etl-validation-rejects
+**Blocked by:** 01 ETL 最窄路徑
 **Status:** todo
 **學習目標:** 資料驗證的分級思維：ETL 只「擋」不「改」，要不要排除，留給下游決定。
 
