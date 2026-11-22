@@ -1,6 +1,7 @@
-# 製造現場 AI 助理 決策樹
+# 製造現場 AI 助理 設計樹
 
 > 以決策樹訪談整理的系統設計決策，2026-11-18～11-19。
+> 重大決策另以 ADR 記錄於 `docs/adr/`（不可變動，推翻時新增 ADR 並將舊的標為 Superseded）；領域名詞見根目錄 `GLOSSARY.md`。
 > 狀態說明：**已定**＝可直接實作；**暫定**＝先照此實作，到檢查點要重新確認；📌＝擁有者標記「需深入理解」，實作時要深入講解。
 
 ## 目標與限制
@@ -9,7 +10,7 @@
 
 **限制**：
 - **時程由擁有者自行控管**：設計和實作討論中不談時程與工時。
-- **不使用中國的模型**（LLM 與 embedding 皆然），主要考量是面試觀感和合規。例外情況見 D40 的檢查點。
+- **不使用中國的模型**（LLM 與 embedding 皆然），主要考量是面試觀感和合規。例外情況見 D40 的檢查點。（[ADR-001](adr/001-no-chinese-models.md)）
 - 只用公開資料與虛構 SOP；密碼和金鑰只放在 `.env`。
 - 不做深度學習訓練（只「使用」現成的模型，不訓練）；不使用 LangChain 等大型框架。
 - 開發只在家用電腦進行（RTX 5060 Ti 16 GB），公司電腦不參與。
@@ -27,6 +28,7 @@
 - 選項：AI4I 2020／SECOM
 - 決定：AI4I 2020 為主。
 - 理由：欄位意義清楚、故障成因可以解釋，適合整條展示流程。
+- ADR：[ADR-002](adr/002-primary-dataset-ai4i.md)
 
 #### D2 資料表設計（狀態：已定）
 - 問題：資料表結構？
@@ -39,6 +41,7 @@
 - 選項：A 依序平均分配／B 有偏重的分配
 - 決定：B。故障資料從第 4 天起逐漸偏向 3 號機（機率由 0 升到 0.4）；時間從 2026-10-01 起，每筆間隔 1 分鐘，約 7 天。
 - 理由：讓「3 號機良率下降」成為可以展示的情境；只新增欄位，不改動任何原始值，並在文件中明確標示。
+- ADR：[ADR-003](adr/003-simulated-machine-and-time.md)
 
 #### D4 技術棧（狀態：已定）
 - 決定：Python 3.11+、MySQL 8.4、scikit-learn、FastAPI、Streamlit、Docker Compose、MCP 官方 Python SDK、pytest。
@@ -48,6 +51,7 @@
 - 選項：A 照原計畫／B 延到 M5 選做／C 刪除
 - 決定：B。
 - 理由：MVP 不需要；不平衡處理用 AI4I 就能完整展示。
+- ADR：[ADR-002](adr/002-primary-dataset-ai4i.md)
 
 ### ETL
 
@@ -56,6 +60,7 @@
 - 選項：A 檔案雜湊＋逐筆雜湊兩層判斷／B 只做逐筆比對／C 用流水號當進度標記
 - 決定：A，另加 `--force` 強制重跑。
 - 理由：可以清楚區分「增量」和「冪等」。C 遇到舊資料被修正時會漏掉，作為面試對照題。
+- ADR：[ADR-004](adr/004-etl-two-level-hash-incremental.md)
 
 #### D7 驗證分級（狀態：已定）
 - 問題：哪些要退回、哪些只要提醒？
@@ -72,6 +77,7 @@
 - 選項：A 整個檔案一個交易／B 每批確認寫入／C 不處理交易
 - 決定：A；`etl_runs` 用另一個連線寫入，撤回時也會留下紀錄。
 - 理由：每次執行只有「完整成功」或「完全沒發生」兩種結果。資料量到百萬筆時改用 B，作為面試延伸題。
+- ADR：[ADR-005](adr/005-etl-single-transaction.md)
 
 #### D10 品質報告（狀態：已定）
 - 選項：A 終端機＋JSON 檔／B 再加上存進資料庫／C HTML
@@ -92,11 +98,13 @@
 - 選項：A 用 PR-AUC 選模型＋成本法定門檻／B 精確率下限／C F1
 - 決定：A。漏報對誤報的成本預設 10 比 1，另外附 5 比 1、20 比 1 的比較；B 列為對照。
 - 理由：成本法最貼近現場決策；F1 預設兩種錯誤一樣重要，不符合預測性維護的情況。
+- ADR：[ADR-006](adr/006-model-selection-pr-auc-cost-threshold.md)
 
 #### D14 不平衡處理（狀態：已定）
 - 選項：A 類別權重／B SMOTE／C 欠採樣
 - 決定：A，以「完全不處理」當對照組；交叉驗證用分層 5 折。
 - 理由：不會產生違反物理規則的假樣本；跟成本法互補。SMOTE 的陷阱寫進面試筆記。
+- ADR：[ADR-007](adr/007-imbalance-class-weight.md)
 
 #### D15 特徵（狀態：已定）
 - 選項：A 原始＋衍生特徵／B 只用原始欄位／C 只用衍生特徵
@@ -121,6 +129,7 @@
 - 選項：A Pipeline＋joblib＋JSON 中繼資料／B MLflow／C 存進資料庫
 - 決定：A，放在 `models/`，不進 git。
 - 理由：前處理和模型綁在一起，避免訓練與服務不一致。
+- ADR：[ADR-008](adr/008-model-artifact-pipeline-joblib.md)
 
 ### API
 
@@ -142,12 +151,14 @@
 - 選項：Qdrant／Chroma／Pinecone
 - 決定：Qdrant，在 docker-compose 自架；單元測試用記憶體模式。
 - 理由：製造業重視資料不出廠；相依套件輕量；以獨立服務部署。
+- ADR：[ADR-009](adr/009-vector-db-qdrant.md)
 
 #### D24 embedding 模型（狀態：暫定，已修訂）
 - 決定：主力為 `granite-embedding` 多語言版（IBM）。`snowflake-arctic-embed2` 要先查證基底權重是否源自 BAAI 的模型；Voyage AI 列為選做的雲端對照。最後用 D29 的評估題組選出主力；都透過 Ollama 執行。
 - 理由：符合不用中國模型的原則；地端執行；來源可以完整說明。
 - 實作時要查證：Ollama 上的實際模型名稱、對繁體中文的表現、arctic 的基底權重、BAAI 是否在美國實體清單上。
 - 📍 檢查點：跟 D40 一起，實作時重新確認是否改回 bge-m3。
+- ADR：[ADR-010](adr/010-embedding-granite-via-ollama.md)
 
 #### D25 切塊方式（狀態：已定）
 - 決定：依 `##` 標題切，超過約 500 字再細切，相鄰段落重疊約 80 字；每段開頭補上「文件名稱 > 章節名稱」。以固定長度切塊做對照。
@@ -173,6 +184,7 @@
 - 選項：A 白名單範本／B LLM 自己寫 SQL＋多層防線／C 兩者都提供
 - 決定：B。防線包含：唯讀帳號加資料表白名單（`sensor_readings`、`machines`、`etl_runs`、`prediction_logs`）、用 `sqlglot` 檢查只有一句 SELECT、強制最多 200 筆、5 秒逾時、完整日誌，並提供資料表說明。
 - 理由：縱深防禦，真正的保證來自資料庫權限；A 的取捨寫進面試筆記。
+- ADR：[ADR-011](adr/011-query-sql-defense-in-depth.md)
 
 #### D32 預測工具（狀態：已定）
 - 決定：拆成兩個工具：`predict_machine_risk(machine_id, last_n)` 查現況，`predict(readings)` 做假設分析；兩者都呼叫 `/predict`。MCP 工具因此共 4 個。
@@ -195,6 +207,7 @@
 #### D37 NoSQL（狀態：已定）
 - 決定：MongoDB，存放 M4 client 的對話和工具呼叫紀錄（包含使用的供應商和模型），用來做成效追蹤。
 - 理由：巢狀、結構多變的紀錄適合文件資料庫；跟存在 MySQL 的預測紀錄形成對比。
+- ADR：[ADR-012](adr/012-conversation-log-mongodb.md)
 
 #### D38 開發機器（狀態：已定）
 - 決定：只用家用電腦（RTX 5060 Ti 16 GB）；benchmark 的對照組用同一台電腦只跑 CPU。
@@ -208,6 +221,7 @@
 - benchmark 矩陣（未標示的都是 Q4_K_M）：繁中在地化（Llama 3.1 8B 對上 Llama-3.1-TAIDE 8B）、模型大小（對上 Mistral Nemo 12B）、量化程度（Q4 對上 Q8）、硬體（GPU 對上 CPU）、品質上限（Claude）。量測項目：VRAM、第一個字的等待時間、每秒 token 數、10 題工具呼叫成功率、繁中品質。
 - 實作時要查證：TAIDE 在 Ollama 上能不能用、能不能呼叫工具；Gemma 3 是否支援工具呼叫；各模型的授權條款。
 - 📍 **檢查點**：實作到 M4 的 client 時，重新確認是否使用 Claude API（費用考量）。備案是改用 Qwen 加 bge-m3，但這會推翻「不用中國模型」的原則，屆時要重新權衡面試觀感和成本。薄介面的設計不受影響。
+- ADR：[ADR-013](adr/013-llm-client-thin-interface-claude-first.md)
 
 ### 部署與交付
 

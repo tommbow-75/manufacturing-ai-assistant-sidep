@@ -1,6 +1,7 @@
 # CLAUDE.md — 製造現場 AI 助理（Manufacturing AI Assistant）
 
-> **所有設計決策見 `docs/decision-tree.md`（D1–D42），實作任何模組前先查對應決策。** 本檔只放每次工作都要遵守的規則與速查資訊。
+> **所有設計決策見 `docs/design-tree.md`（D1–D42），實作任何模組前先查對應決策。** 本檔只放每次工作都要遵守的規則與速查資訊。
+> 重大決策的脈絡與代價見 `docs/adr/`；領域名詞統一依 `GLOSSARY.md`。
 
 ## 專案定位
 
@@ -16,7 +17,7 @@
 
 1. **每完成一個模組**：回報設計理由與取捨，以及「面試官可能追問的 3 個問題」＋回答方向，同步寫入 `docs/interview-notes.md`。
 2. **不做深度學習訓練**；以 scikit-learn 為主，只「使用」現成模型（embedding、LLM）。
-3. **ML 觀念教學分兩層**：設計提問時簡單引導（2–3 句）；程式實作時深入講解（白話、類比、實例、自我檢查題）。`decision-tree.md` 標 📌 的項目要特別深入。
+3. **ML 觀念教學分兩層**：設計提問時簡單引導（2–3 句）；程式實作時深入講解（白話、類比、實例、自我檢查題）。`design-tree.md` 標 📌 的項目要特別深入。
 4. **不談時程與工時**：時程由擁有者自行控管。
 5. **不使用中國的模型**（LLM、embedding 皆然）；例外只在 D40 檢查點由擁有者決定。
 
@@ -50,7 +51,7 @@
 
 - **D40／D24**：實作到 M4 client 時，重新確認是否使用 Claude API（費用），或改回 Qwen + bge-m3（推翻不用中國模型的原則）。
 - **D18**：ETL 品質報告出爐後，若「Machine failure=1 但無任何故障模式」筆數遠多於預期，回頭討論改採 B。
-- `decision-tree.md`「未討論的假設」各項，到相關模組時逐一確認。
+- `design-tree.md`「未討論的假設」各項，到相關模組時逐一確認。
 
 ## 開發環境與流程
 
@@ -61,10 +62,10 @@
 ## 目錄結構
 
 ```
-├── docker-compose.yml   .env.example   db/init/（MySQL 初始化 SQL）
+├── docker-compose.yml   .env.example   GLOSSARY.md（領域名詞）   db/init/（MySQL 初始化 SQL）
 ├── data/raw/            # 原始資料（不進 git）
 ├── data/sop/            # 虛構 SOP（Markdown）
-├── docs/                # project-brief, decision-tree, schema, data-sources,
+├── docs/                # project-brief, design-tree, adr/, schema, data-sources,
 │                        # experiments, local-llm-benchmark, interview-notes
 ├── etl/  ml/  api/  dashboard/  rag/  mcp_server/
 ├── workflows/           # n8n 匯出檔
