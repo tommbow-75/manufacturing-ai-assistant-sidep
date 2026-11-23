@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.1.1-etl-minimal-load
 **Blocked by:** 00 專案骨架、測試分層與 CI（done）
-**Status:** todo
+**Status:** doing
 **學習目標:** 冪等寫入：以自然鍵 upsert，讓同一份資料不論跑幾次結果都一樣。
 
 **What to build:** 擁有者執行一個 ETL 指令，就能把 AI4I CSV 載入 MySQL：依 D3 產生模擬的機台編號與時間戳記，以 `udi` 冪等寫入感測讀值表，`etl_runs` 留下一筆 `success` 紀錄，終端機印出新增／更新／未變動筆數。同一份檔案重跑兩次，資料筆數不變。對外只露出「給一個檔案路徑 → 回傳執行摘要」這個入口，讀檔、模擬欄位、雜湊、寫入都藏在後面（deep module）。
