@@ -4,7 +4,7 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M1 資料線**。
+> 開發中，目前進度：**M2 模型與服務**（基準模型訓練）。
 
 ## 環境需求
 
@@ -230,6 +230,72 @@ docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYS
 +--------+---------+-----------+---------------+--------------+----------------+---------------+--------------------------------+
 ```
 
+### 6. 訓練模型
+
+ETL 載入資料後，在專案根目錄執行：
+
+```bash
+python -m ml.train
+```
+
+它會從 MySQL 讀取 `sensor_readings` 全部資料，依 `udi` 排序後以 seed 42 做 80／20 **分層切分**（開發集／最終測試集），在開發集上用分層 5 折交叉驗證比較「類別權重」與「不處理」兩種邏輯迴歸，最後用開發集全部資料重新訓練類別權重版本並存檔。**最終測試集在這一步完全不使用**（只記錄筆數），留給下一步選完模型與門檻後評估一次。
+
+實際輸出（真實資料 10,000 筆）：
+
+```
+training data: factory.sensor_readings | 10000 rows | 339 failures | latest ETL run 4 | sha256 af5001c47339
+D18-A: all rows kept (9 failures without a failure mode)
+split (stratified, seed 42):
+  dev set:  8000 rows (271 failures)
+  test set: 2000 rows (68 failures), sealed: not evaluated (ticket 06)
+
+5-fold stratified CV on the dev set, same folds for both variants (recall/precision/accuracy at threshold 0.5; ticket 06 picks the threshold)
+
+class_weight=balanced
+  fold   rows  fail   PR-AUC  ROC-AUC   recall  precision  accuracy  always normal
+  1      1600    54   0.4249   0.9257   0.8704     0.1728    0.8550         0.9663
+  2      1600    54   0.5876   0.9203   0.8519     0.1570    0.8406         0.9663
+  3      1600    54   0.4501   0.9402   0.8889     0.1678    0.8475         0.9663
+  4      1600    54   0.4294   0.9259   0.8519     0.1631    0.8475         0.9663
+  5      1600    55   0.3865   0.9096   0.7636     0.1538    0.8475         0.9656
+  mean                0.4557   0.9244   0.8453     0.1629    0.8476         0.9661
+  std                 0.0691   0.0099   0.0431     0.0069    0.0045         0.0003
+
+no weighting (control)
+  fold   rows  fail   PR-AUC  ROC-AUC   recall  precision  accuracy  always normal
+  1      1600    54   0.4537   0.9065   0.2593     0.7778    0.9725         0.9663
+  2      1600    54   0.6224   0.9226   0.3333     0.9474    0.9769         0.9663
+  3      1600    54   0.5037   0.9340   0.2222     0.7500    0.9712         0.9663
+  4      1600    54   0.4756   0.9116   0.2407     0.7222    0.9712         0.9663
+  5      1600    55   0.4472   0.9046   0.1636     0.6923    0.9688         0.9656
+  mean                0.5005   0.9158   0.2438     0.7779    0.9721         0.9661
+  std                 0.0640   0.0110   0.0551     0.0894    0.0027         0.0003
+
+accuracy vs always normal: a model that never raises an alarm already gets the 'always normal' accuracy.
+
+final model: class_weight_balanced, refit on all 8000 dev rows
+model file:    models/baseline-logreg-20261123-163101.joblib
+metadata file: models/baseline-logreg-20261123-163101.json
+```
+
+- **PR-AUC** 是選模型的主要指標（隨機亂猜約等於故障比例 0.034）；ROC-AUC 只當對照。recall／precision／accuracy 用 0.5 當門檻**只是暫定**，正式門檻由成本法決定（ticket 06）。
+- **always normal** 是「永遠猜正常」的 accuracy（0.966）：類別權重模型的 accuracy（0.848）比它還低，卻抓到 85% 的故障——這就是為什麼不用 accuracy 評估。
+- 每次執行都會產生新的版本名稱（`baseline-logreg-<日期>-<時間>`）；同一份資料重跑，數字完全相同。用 `--out-dir 其他資料夾` 可改存放位置。
+- `models/` 不進 git：`.joblib` 是把「特徵計算 + 標準化 + 模型」綁在一起的 Pipeline，`.json` 是中繼資料（版本、特徵清單、切分、兩組 CV 結果、資料來源與指紋、scikit-learn 版本、`test_set_evaluated: false`）。升級 scikit-learn 後要重新訓練。
+- 結果解讀與「為什麼不處理的 PR-AUC 反而較高、最終仍用類別權重」見 [`docs/experiments.md`](docs/experiments.md)。
+
+載回模型，給**原始讀值**（欄位名稱同資料庫）就能拿到故障機率，衍生特徵由 Pipeline 自己算：
+
+```bash
+python -c "import glob, joblib, pandas as pd; p = joblib.load(sorted(glob.glob('models/*.joblib'))[-1]); print(p.predict_proba(pd.DataFrame([dict(quality_type='M', air_temp_k=298.1, process_temp_k=308.6, rotational_speed_rpm=1551, torque_nm=42.8, tool_wear_min=0), dict(quality_type='L', air_temp_k=298.9, process_temp_k=309.1, rotational_speed_rpm=1282, torque_nm=60.7, tool_wear_min=216)]))[:, 1].round(4))"
+```
+
+```
+[0.0073 0.9695]
+```
+
+第一筆是 UDI 1 的讀值（正常），第二筆是自己編的「低轉速、高扭力、刀具磨耗 216 分鐘」讀值（過負荷）。
+
 ## 測試
 
 測試分兩層：
@@ -265,6 +331,7 @@ pytest
 | [`docs/data-sources.md`](docs/data-sources.md) | 資料來源與授權 |
 | [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則 |
 | [`docs/sample-quality-report.json`](docs/sample-quality-report.json) | 真實檔第一次載入的完整品質報告（範例） |
+| [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果與解讀 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 
 ## 資料來源與引用

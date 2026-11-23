@@ -225,3 +225,7 @@ data/raw/*
 
 # ETL quality reports (copies of etl_runs.quality_report; docs/sample-quality-report.json is the committed example)
 reports/
+
+# Trained models and their metadata (python -m ml.train). Re-create them, never commit them (D19).
+models/*
+!models/.gitkeep
