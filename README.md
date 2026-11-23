@@ -1,5 +1,7 @@
 # 製造現場 AI 助理（Manufacturing AI Assistant）
 
+[![tests](https://github.com/tommbow-75/manufacturing-ai-assistant-sidep/actions/workflows/tests.yml/badge.svg)](https://github.com/tommbow-75/manufacturing-ai-assistant-sidep/actions/workflows/tests.yml)
+
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
 > 開發中，目前進度：**M1 資料線**。
@@ -45,9 +47,52 @@ docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYS
 
 應看到 `etl_rejects`、`etl_runs`、`machines`、`sensor_readings` 四張表。
 
-### 4. 執行 ETL
+### 4. 安裝 Python 套件
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install -r requirements.txt
+```
+
+之後每次開新的終端機，都要先 `source .venv/bin/activate`。
+
+### 5. 執行 ETL
 
 （開發中）
+
+## 測試
+
+測試分兩層：
+
+| 層 | 位置 | 需要 MySQL | 說明 |
+|---|---|---|---|
+| 單元測試 | `tests/unit/` | 不需要 | 純邏輯，任何時候都能跑 |
+| 整合測試 | `tests/integration/` | 需要 | 連到獨立的測試資料庫 `factory_test`，不碰正式資料 |
+
+第一次跑整合測試前（或 schema 有修改後），先建立測試資料庫。腳本會用 root 帳號**刪除並重建** `MYSQL_TEST_DATABASE`，再載入與正式庫相同的建表 SQL：
+
+```bash
+python -m scripts.setup_test_db
+```
+
+跑全部測試：
+
+```bash
+pytest
+```
+
+- MySQL 沒啟動時，整合測試會**自動略過**，結尾的 `SKIPPED` 會寫出原因。
+- 只跑單元測試：`pytest tests/unit`
+- 標記 `ollama`、`claude` 的測試，在沒有設定 `OLLAMA_BASE_URL`、`ANTHROPIC_API_KEY` 時自動略過。
+
+**CI**：每次 push 和 PR，GitHub Actions 會啟動 MySQL 8.4、建立測試資料庫，再跑全部測試（`.github/workflows/tests.yml`）。CI 設定 `REQUIRE_INTEGRATION=1`：MySQL 起不來時直接失敗，不會因為全部略過而顯示綠燈。資料庫密碼在每次執行時隨機產生，不寫進 git。
 
 ## 文件
 

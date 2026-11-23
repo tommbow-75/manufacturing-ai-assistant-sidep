@@ -1,0 +1,56 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: factory
+      MYSQL_TEST_DATABASE: factory_test
+      MYSQL_USER: etl_user
+      # Fail instead of skip when MySQL is missing: CI must really run the integration tests.
+      REQUIRE_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # Passwords are generated per run and masked in the logs, so none is committed to git.
+      - name: Generate throwaway MySQL passwords
+        run: |
+          for name in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD; do
+            value="$(openssl rand -hex 16)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Start MySQL 8.4
+        run: |
+          docker run -d --name mysql -p 3306:3306 \
+            -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE -e MYSQL_USER -e MYSQL_PASSWORD \
+            mysql:8.4 --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+          for attempt in $(seq 1 60); do
+            if docker exec mysql mysqladmin ping -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" --silent 2>/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs mysql
+          exit 1
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create test database
+        run: python -m scripts.setup_test_db
+
+      - name: Run tests
+        run: pytest
