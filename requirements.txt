@@ -1,0 +1,4 @@
+# Pinned versions (D8). Upgrade on purpose, then re-run the tests.
+PyMySQL==1.2.4
+python-dotenv==1.2.4
+pytest==9.2.0

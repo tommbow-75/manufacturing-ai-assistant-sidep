@@ -1,0 +1,70 @@
+"""Create (or re-create) the integration-test database.
+
+    python -m scripts.setup_test_db
+
+Uses the root account, only here, to:
+1. drop and re-create MYSQL_TEST_DATABASE (default name: factory_test),
+2. grant the application account (MYSQL_USER) full rights on that database only,
+3. load the same schema file the MySQL container runs on first start,
+so the test database always matches production.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
+import pymysql
+from pymysql.constants import CLIENT
+
+from common.config import MissingSettingError, load_mysql_root_settings, load_mysql_settings
+from common.db import connect
+
+SCHEMA_FILE = Path(__file__).resolve().parent.parent / "db" / "init" / "01_schema.sql"
+_SAFE_DB_NAME = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def setup_test_database(env: Mapping[str, str] | None = None) -> str:
+    """Re-create the test database with the production schema. Returns its name."""
+    app = load_mysql_settings(env, test=True)
+    production_db = load_mysql_settings(env).database
+    test_db = app.database
+    if not _SAFE_DB_NAME.match(test_db):
+        raise ValueError(f"MYSQL_TEST_DATABASE may only contain letters, digits and _: {test_db!r}")
+    if test_db == production_db:
+        raise ValueError("MYSQL_TEST_DATABASE must differ from MYSQL_DATABASE; this script drops it.")
+
+    schema_sql = SCHEMA_FILE.read_text(encoding="utf-8")
+    conn = connect(load_mysql_root_settings(env), autocommit=True, client_flag=CLIENT.MULTI_STATEMENTS)
+    try:
+        with conn.cursor() as cur:
+            # Identifiers cannot be bound as parameters, hence the name check above.
+            cur.execute(f"DROP DATABASE IF EXISTS `{test_db}`")
+            cur.execute(f"CREATE DATABASE `{test_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
+            cur.execute(f"GRANT ALL PRIVILEGES ON `{test_db}`.* TO %s@'%%'", (app.user,))
+            cur.execute(f"USE `{test_db}`")
+            cur.execute(schema_sql)
+            while cur.nextset():  # walk every statement so a failing one raises here
+                pass
+    finally:
+        conn.close()
+    return test_db
+
+
+def main() -> int:
+    try:
+        name = setup_test_database()
+    except (MissingSettingError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except pymysql.err.OperationalError as exc:
+        print(f"Error: cannot reach MySQL ({exc}). Is it running? Try: docker compose up -d", file=sys.stderr)
+        return 1
+    print(f"Test database `{name}` is ready (schema: {SCHEMA_FILE.name}).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
