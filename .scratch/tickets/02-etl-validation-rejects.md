@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.1.2-etl-validation-rejects
 **Blocked by:** 01 ETL 最窄路徑
-**Status:** todo
+**Status:** doing
 **學習目標:** 資料驗證的分級思維：ETL 只「擋」不「改」，要不要排除，留給下游決定。
 
 **What to build:** 擁有者用一份刻意放了壞資料的 CSV 跑 ETL：錯誤級的資料被退回，連同 CSV 行號、原始內容與退回原因寫進 `etl_rejects`，其他資料照常寫入；終端機摘要多出「退回筆數」，`etl_runs` 也記錄同一個數字。驗證規則集中在一個「輸入一列 → 回傳通過或錯誤清單」的介面後面，之後新增規則不需要改動載入流程。
