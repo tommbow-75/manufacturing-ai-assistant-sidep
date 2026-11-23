@@ -86,8 +86,14 @@ def load_file(path: str | Path, conn) -> RunSummary:
 
 def _read_rows(path: Path):
     """Yield (line number in the file, row dict). The header is line 1."""
-    with open(path, newline="", encoding="utf-8") as f:
-        for line_no, raw in enumerate(csv.DictReader(f), start=2):
+    # utf-8-sig: the UCI download starts with a UTF-8 BOM, which plain utf-8 would
+    # glue onto the first header ("\ufeffUDI"). A file without a BOM reads the same.
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        missing = [name for name in CSV_COLUMNS if name not in (reader.fieldnames or [])]
+        if missing:
+            raise EtlInputError(f"line 1: missing column(s): {', '.join(missing)}")
+        for line_no, raw in enumerate(reader, start=2):
             yield line_no, raw
 
 

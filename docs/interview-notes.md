@@ -84,4 +84,5 @@ MySQL 執行 `ON DUPLICATE KEY UPDATE` 時，賦值是由左到右套用的，�
 ### 延伸（自己要能講）
 - MySQL 對 upsert 回報的影響列數：新增 1、更新 2、完全相同 0（PyMySQL 預設沒有開啟 `CLIENT.FOUND_ROWS`，所以「相同」才會是 0）。
 - `VALUES(col)` 在 MySQL 8.0.20 起棄用，改用 `INSERT ... AS new` 的列別名。
+- 真實的 UCI 檔案開頭有 UTF-8 BOM（`EF BB BF`），用 `utf-8` 開檔時第一個欄名會變成 `\ufeffUDI`。改用 `utf-8-sig` 讀取，並在讀第一列之前先檢查欄名，缺欄時直接報「line 1: missing column(s)」，不要等到第 2 行才誤報成數值錯誤。這是「測試資料跟真實資料格式不同」的典型案例：假 CSV 是程式自己產生的，所以永遠不會有 BOM。
 - 1 萬筆逐筆 upsert 約 5 秒；百萬筆時會改成 `executemany` 批次寫入並分批 commit（D9 的延伸題）。

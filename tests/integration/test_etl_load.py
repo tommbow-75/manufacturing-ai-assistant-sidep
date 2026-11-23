@@ -33,8 +33,8 @@ def db(mysql_test_conn):
     return mysql_test_conn
 
 
-def write_csv(path, rows):
-    with open(path, "w", newline="") as f:
+def write_csv(path, rows, encoding="utf-8"):
+    with open(path, "w", newline="", encoding=encoding) as f:
         writer = csv.writer(f)
         writer.writerow(HEADER)
         writer.writerows(rows)
@@ -90,5 +90,28 @@ def test_bad_value_stops_the_run_with_the_csv_line_number_and_loads_nothing(db, 
 
     with pytest.raises(EtlInputError, match=r"line 4.*Torque \[Nm\]"):
         load_file(write_csv(tmp_path / "broken.csv", broken), db)
+
+    assert count_rows(db, "sensor_readings") == 0
+
+
+def test_loads_the_real_file_format_with_utf8_bom_and_crlf(db, tmp_path):
+    # The UCI download starts with a UTF-8 BOM (EF BB BF) and uses CRLF line endings.
+    path = write_csv(tmp_path / "ai4i_bom.csv", ROWS, encoding="utf-8-sig")
+    assert path.read_bytes().startswith(b"\xef\xbb\xbfUDI")
+
+    summary = load_file(path, db)
+
+    assert (summary.rows_read, summary.rows_inserted) == (5, 5)
+
+
+def test_missing_header_column_is_reported_as_a_header_problem(db, tmp_path):
+    path = tmp_path / "wrong_header.csv"
+    with open(path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["ID"] + HEADER[1:])  # "UDI" renamed
+        writer.writerows(ROWS)
+
+    with pytest.raises(EtlInputError, match=r"line 1: missing column\(s\): UDI"):
+        load_file(path, db)
 
     assert count_rows(db, "sensor_readings") == 0
