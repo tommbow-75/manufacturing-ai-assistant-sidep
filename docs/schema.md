@@ -138,7 +138,9 @@ reading_ts = 2026-10-01 00:00:00 + (udi − 1) 分鐘
 
 ## 5. 冪等寫入的運作方式
 
-1. ETL 對每筆清洗後的值算 `row_hash`（SHA-256）。
+1. ETL 對每筆資料算 `row_hash`（SHA-256），作為這一列內容的「指紋」。
+   - **包含**：14 個清洗後的原始欄位，加上 2 個模擬欄位（`machine_id`、`reading_ts`）。模擬規則改變時，受影響的列會被判定為「更新」，資料庫才會寫入新值。
+   - **不包含**：`etl_run_id`、`created_at`、`updated_at`。它們記錄「何時、由哪次執行寫入」，不是資料內容；放進去會讓每次重跑都變成「更新」。
 2. 以 `udi` 寫入：
    ```sql
    INSERT INTO sensor_readings (...) VALUES (...)
