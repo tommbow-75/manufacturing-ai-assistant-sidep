@@ -74,13 +74,13 @@ python -m etl.load data/raw/ai4i2020.csv
 預期輸出（第一次）：
 
 ```
-run 1: success | read 10000 | inserted 10000 | updated 0 | unchanged 0
+run 1: success | read 10000 | inserted 10000 | updated 0 | unchanged 0 | rejected 0
 ```
 
 同一份檔案再跑一次，資料不會重複寫入（冪等）：
 
 ```
-run 2: success | read 10000 | inserted 0 | updated 0 | unchanged 10000
+run 2: success | read 10000 | inserted 0 | updated 0 | unchanged 10000 | rejected 0
 ```
 
 確認資料筆數與各機台分佈：
@@ -89,13 +89,50 @@ run 2: success | read 10000 | inserted 0 | updated 0 | unchanged 10000
 docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT machine_id, COUNT(*) AS n, SUM(machine_failure) AS failures FROM sensor_readings GROUP BY machine_id;"'
 ```
 
-CSV 中有無法轉換的值（例如扭力欄位是文字）時，ETL 會中止並指出行號，這次執行的資料不會寫入任何一筆：
+#### 壞資料會被退回，其他資料照常寫入
+
+每一列都會先驗證（規則與範圍見 [`docs/schema.md` 第 8 節](docs/schema.md#8-驗證規則)）。缺值、型別錯誤、非法的 Type、重複的 UDI、超出物理範圍的資料會被**退回**：連同 CSV 行號、原始內容與原因寫進 `etl_rejects`，其他列照常寫入。ETL 只擋不改，不會自動補值或修正。
+
+試試看：複製一份 CSV 並改壞 5 筆——第 4 行扭力改成 `999`、第 11 行 Type 改成 `X`、第 21 行刪掉環境溫度、第 31 行製程溫度寫成攝氏 `35.5`，再在第 51 行後面多插入一列重複的 UDI 5（`data/raw/` 不進 git）：
+
+```bash
+sed -e '4s/,49.4,/,999,/' -e '11s/,M,/,X,/' -e '21s/,298.9,/,,/' -e '31s/,309.4,/,35.5,/' \
+    -e '51a 5,L47184,L,298.2,308.7,1408,41.0,9,0,0,0,0,0,0\r' \
+    data/raw/ai4i2020.csv > data/raw/ai4i2020_dirty.csv
+python -m etl.load data/raw/ai4i2020_dirty.csv
+```
+
+在上面兩次執行之後跑，實際輸出：
 
 ```
-ETL stopped: line 4: Torque [Nm] has invalid value 'abc'
+run 3: success | read 10001 | inserted 0 | updated 0 | unchanged 9996 | rejected 5
 ```
 
-> 目前遇到壞資料會整批中止；之後會改成把壞資料退回 `etl_rejects`、其他資料照常寫入。
+被退回的列不會寫入，資料庫裡原本那幾筆維持上一次的值，所以其餘 9,996 筆都是「未變動」。查看退回原因：
+
+```bash
+docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -t -e "SELECT line_no, reason, raw_line FROM etl_rejects WHERE run_id = 3;"'
+```
+
+```
++---------+--------------------------------------------------------------+-------------------------------------------------+
+| line_no | reason                                                       | raw_line                                        |
++---------+--------------------------------------------------------------+-------------------------------------------------+
+|       4 | Torque [Nm]: out of range 0.0 to 200.0: '999'                | 3,L47182,L,298.1,308.5,1498,999,5,0,0,0,0,0,0   |
+|      11 | Type: must be L, M or H, got 'X'                             | 10,M14869,X,298.5,309,1741,28.0,21,0,0,0,0,0,0  |
+|      21 | Air temperature [K]: missing value                           | 20,M14879,M,,309.3,1632,32.5,55,0,0,0,0,0,0     |
+|      31 | Process temperature [K]: out of range 250.0 to 400.0: '35.5' | 30,L47209,L,299.0,35.5,1693,30.1,84,0,0,0,0,0,0 |
+|      52 | UDI: duplicate of line 6                                     | 5,L47184,L,298.2,308.7,1408,41.0,9,0,0,0,0,0,0  |
++---------+--------------------------------------------------------------+-------------------------------------------------+
+```
+
+`line_no` 是 CSV 的行號（標頭是第 1 行），可以直接用編輯器跳到那一行對照。
+
+標頭缺少必要欄位時（例如欄名打錯），整個檔案不處理：
+
+```
+ETL stopped: line 1: missing column(s): UDI
+```
 
 ## 測試
 
