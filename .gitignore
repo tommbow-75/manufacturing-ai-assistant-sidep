@@ -222,3 +222,6 @@ __marimo__/
 # Project data (raw datasets are downloaded, never committed)
 data/raw/*
 !data/raw/.gitkeep
+
+# ETL quality reports (copies of etl_runs.quality_report; docs/sample-quality-report.json is the committed example)
+reports/

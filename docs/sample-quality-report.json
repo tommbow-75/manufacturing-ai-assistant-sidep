@@ -1,0 +1,276 @@
+{
+  "run": {
+    "run_id": 1,
+    "source_file": "data/raw/ai4i2020.csv",
+    "file_sha256": "dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e",
+    "generated_at": "2026-11-23T16:15:15+00:00",
+    "rows_read": 10000,
+    "rows_rejected": 0,
+    "rows_passed": 10000
+  },
+  "sample_size": 10,
+  "warnings": {
+    "failure_without_mode": {
+      "description": "machine_failure = 1 but all five failure modes (TWF, HDF, PWF, OSF, RNF) are 0",
+      "count": 9,
+      "sample_udis": [
+        1438,
+        2750,
+        4045,
+        4685,
+        5537,
+        5942,
+        6479,
+        8507,
+        9016
+      ]
+    },
+    "mode_without_failure": {
+      "description": "at least one failure mode is 1 but machine_failure = 0 (by_mode: rows per mode)",
+      "count": 18,
+      "sample_udis": [
+        1222,
+        1303,
+        1749,
+        2073,
+        2560,
+        3066,
+        3453,
+        5472,
+        5490,
+        5496
+      ],
+      "by_mode": {
+        "twf": 0,
+        "hdf": 0,
+        "pwf": 0,
+        "osf": 0,
+        "rnf": 18
+      }
+    },
+    "product_id_type_mismatch": {
+      "description": "first letter of product_id differs from quality_type (case-sensitive)",
+      "count": 0,
+      "sample_udis": []
+    },
+    "temp_diff_out_of_range": {
+      "description": "process_temp_k - air_temp_k outside limits_k (limits included)",
+      "count": 0,
+      "sample_udis": [],
+      "limits_k": {
+        "min": 7.0,
+        "max": 13.0
+      },
+      "basis": "AI4I generates process temperature as air temperature + 10 K with noise of standard deviation 1 K; the limits are 10 K +/- 3 sigma. Not the HDF condition (< 8.6 K with speed < 1380 rpm)."
+    }
+  },
+  "failure_rate_by_machine": {
+    "split_udi": 5000,
+    "periods": {
+      "all": "every row",
+      "first_half": "udi <= 5000",
+      "second_half": "udi > 5000"
+    },
+    "drift_machine": 3,
+    "note": "machine_id is SIMULATED; the drift of the drift_machine after split_udi is designed (ADR-003)",
+    "machines": [
+      {
+        "machine_id": 1,
+        "all": {
+          "rows": 990,
+          "failures": 34,
+          "failure_rate": 0.0343
+        },
+        "first_half": {
+          "rows": 485,
+          "failures": 25,
+          "failure_rate": 0.0515
+        },
+        "second_half": {
+          "rows": 505,
+          "failures": 9,
+          "failure_rate": 0.0178
+        }
+      },
+      {
+        "machine_id": 2,
+        "all": {
+          "rows": 1012,
+          "failures": 33,
+          "failure_rate": 0.0326
+        },
+        "first_half": {
+          "rows": 491,
+          "failures": 23,
+          "failure_rate": 0.0468
+        },
+        "second_half": {
+          "rows": 521,
+          "failures": 10,
+          "failure_rate": 0.0192
+        }
+      },
+      {
+        "machine_id": 3,
+        "all": {
+          "rows": 980,
+          "failures": 47,
+          "failure_rate": 0.048
+        },
+        "first_half": {
+          "rows": 491,
+          "failures": 21,
+          "failure_rate": 0.0428
+        },
+        "second_half": {
+          "rows": 489,
+          "failures": 26,
+          "failure_rate": 0.0532
+        }
+      },
+      {
+        "machine_id": 4,
+        "all": {
+          "rows": 977,
+          "failures": 32,
+          "failure_rate": 0.0328
+        },
+        "first_half": {
+          "rows": 468,
+          "failures": 22,
+          "failure_rate": 0.047
+        },
+        "second_half": {
+          "rows": 509,
+          "failures": 10,
+          "failure_rate": 0.0196
+        }
+      },
+      {
+        "machine_id": 5,
+        "all": {
+          "rows": 1034,
+          "failures": 29,
+          "failure_rate": 0.028
+        },
+        "first_half": {
+          "rows": 535,
+          "failures": 19,
+          "failure_rate": 0.0355
+        },
+        "second_half": {
+          "rows": 499,
+          "failures": 10,
+          "failure_rate": 0.02
+        }
+      },
+      {
+        "machine_id": 6,
+        "all": {
+          "rows": 1021,
+          "failures": 32,
+          "failure_rate": 0.0313
+        },
+        "first_half": {
+          "rows": 511,
+          "failures": 26,
+          "failure_rate": 0.0509
+        },
+        "second_half": {
+          "rows": 510,
+          "failures": 6,
+          "failure_rate": 0.0118
+        }
+      },
+      {
+        "machine_id": 7,
+        "all": {
+          "rows": 964,
+          "failures": 29,
+          "failure_rate": 0.0301
+        },
+        "first_half": {
+          "rows": 484,
+          "failures": 20,
+          "failure_rate": 0.0413
+        },
+        "second_half": {
+          "rows": 480,
+          "failures": 9,
+          "failure_rate": 0.0187
+        }
+      },
+      {
+        "machine_id": 8,
+        "all": {
+          "rows": 976,
+          "failures": 35,
+          "failure_rate": 0.0359
+        },
+        "first_half": {
+          "rows": 505,
+          "failures": 25,
+          "failure_rate": 0.0495
+        },
+        "second_half": {
+          "rows": 471,
+          "failures": 10,
+          "failure_rate": 0.0212
+        }
+      },
+      {
+        "machine_id": 9,
+        "all": {
+          "rows": 1017,
+          "failures": 34,
+          "failure_rate": 0.0334
+        },
+        "first_half": {
+          "rows": 512,
+          "failures": 29,
+          "failure_rate": 0.0566
+        },
+        "second_half": {
+          "rows": 505,
+          "failures": 5,
+          "failure_rate": 0.0099
+        }
+      },
+      {
+        "machine_id": 10,
+        "all": {
+          "rows": 1029,
+          "failures": 34,
+          "failure_rate": 0.033
+        },
+        "first_half": {
+          "rows": 518,
+          "failures": 25,
+          "failure_rate": 0.0483
+        },
+        "second_half": {
+          "rows": 511,
+          "failures": 9,
+          "failure_rate": 0.0176
+        }
+      }
+    ],
+    "total": {
+      "all": {
+        "rows": 10000,
+        "failures": 339,
+        "failure_rate": 0.0339
+      },
+      "first_half": {
+        "rows": 5000,
+        "failures": 235,
+        "failure_rate": 0.047
+      },
+      "second_half": {
+        "rows": 5000,
+        "failures": 104,
+        "failure_rate": 0.0208
+      }
+    }
+  }
+}

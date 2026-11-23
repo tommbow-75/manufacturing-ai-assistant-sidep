@@ -31,6 +31,7 @@ CREATE TABLE etl_runs (
     rows_unchanged  INT UNSIGNED    NOT NULL DEFAULT 0,
     rows_rejected   INT UNSIGNED    NOT NULL DEFAULT 0,
     error_message   TEXT            NULL,
+    quality_report  JSON            NULL COMMENT 'Warnings and failure rates (etl/quality.py); success runs only',
     PRIMARY KEY (run_id),
     KEY idx_etl_runs_file (file_sha256, status)
 );
