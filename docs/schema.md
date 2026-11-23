@@ -138,15 +138,18 @@ reading_ts = 2026-10-01 00:00:00 + (udi − 1) 分鐘
 
 ## 5. 冪等寫入的運作方式
 
-1. ETL 對每筆清洗後的值算 `row_hash`（SHA-256）。
+1. ETL 對每筆資料算 `row_hash`（SHA-256），作為這一列內容的「指紋」。
+   - **包含**：14 個清洗後的原始欄位，加上 2 個模擬欄位（`machine_id`、`reading_ts`）。模擬規則改變時，受影響的列會被判定為「更新」，資料庫才會寫入新值。
+   - **不包含**：`etl_run_id`、`created_at`、`updated_at`。它們記錄「何時、由哪次執行寫入」，不是資料內容；放進去會讓每次重跑都變成「更新」。
 2. 以 `udi` 寫入：
    ```sql
-   INSERT INTO sensor_readings (...) VALUES (...)
+   INSERT INTO sensor_readings (...) VALUES (...) AS new
    ON DUPLICATE KEY UPDATE
-       air_temp_k = IF(row_hash <> VALUES(row_hash), VALUES(air_temp_k), air_temp_k),
+       air_temp_k = IF(sensor_readings.row_hash <> new.row_hash, new.air_temp_k, sensor_readings.air_temp_k),
        ...,
-       row_hash   = VALUES(row_hash);   -- 必須放最後
+       row_hash   = new.row_hash;   -- 必須放最後
    ```
+   `AS new` 是 MySQL 8.0.19 起的列別名寫法；舊寫法 `VALUES(col)` 在 8.0.20 起已被標為棄用。
 3. MySQL 回傳的影響列數：新增 = 1、內容有變而更新 = 2、完全相同 = 0。ETL 據此統計 `rows_inserted / rows_updated / rows_unchanged`。
 
 已在 MySQL 8.4 實測：同一筆寫兩次，第二次影響列數為 0，表內仍只有 1 列；內容改變時影響列數為 2。
