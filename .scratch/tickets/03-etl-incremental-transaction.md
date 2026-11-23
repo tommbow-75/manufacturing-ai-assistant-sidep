@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.1.3-etl-incremental-transaction
 **Blocked by:** 02 ETL 驗證分級與退回
-**Status:** todo
+**Status:** doing
 **學習目標:** 「增量」與「冪等」的差別，以及交易如何保證一次執行只有「完整成功」或「完全沒發生」。
 
 **What to build:** 擁有者重跑同一份檔案時，ETL 比對檔案雜湊後直接記為 `skipped`，不讀任何一列；加 `--force` 可以強制重跑。修改 CSV 中的一筆數值後重跑，只有那一筆計為更新。整份檔案包在一個交易裡：中途失敗時，感測讀值表和退回表都完全沒有變動，但 `etl_runs` 仍留下 `failed` 紀錄與錯誤訊息（用另一條連線寫入）。
