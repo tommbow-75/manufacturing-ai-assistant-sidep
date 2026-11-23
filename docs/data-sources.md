@@ -11,8 +11,8 @@
 | 頁面 | https://archive.ics.uci.edu/dataset/601/ai4i+2020+predictive+maintenance+dataset |
 | 原作者 | Stephan Matzka（HTW Berlin） |
 | 性質 | **合成資料**（synthetic），模擬真實工業機台的感測與故障情境 |
-| 授權 | CC BY 4.0（⚠️ 待擁有者於 UCI 頁面確認後移除此標記） |
-| 引用 | 依 UCI 頁面「Cite」區塊提供的格式引用（⚠️ 待補上） |
+| 授權 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（2026-11-23 於 UCI 頁面確認）：可自由使用與修改，條件是標示出處 |
+| 引用 | AI4I 2020 Predictive Maintenance Dataset [Dataset]. (2020). UCI Machine Learning Repository. https://doi.org/10.24432/C5HS5C. |
 | 下載日期 | 2026-11-15 |
 | 本地路徑 | `data/raw/ai4i2020.csv` |
 
