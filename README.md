@@ -65,7 +65,37 @@ pip install -r requirements.txt
 
 ### 5. 執行 ETL
 
-（開發中）
+在專案根目錄、已啟用虛擬環境的狀態下執行：
+
+```bash
+python -m etl.load data/raw/ai4i2020.csv
+```
+
+預期輸出（第一次）：
+
+```
+run 1: success | read 10000 | inserted 10000 | updated 0 | unchanged 0
+```
+
+同一份檔案再跑一次，資料不會重複寫入（冪等）：
+
+```
+run 2: success | read 10000 | inserted 0 | updated 0 | unchanged 10000
+```
+
+確認資料筆數與各機台分佈：
+
+```bash
+docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT machine_id, COUNT(*) AS n, SUM(machine_failure) AS failures FROM sensor_readings GROUP BY machine_id;"'
+```
+
+CSV 中有無法轉換的值（例如扭力欄位是文字）時，ETL 會中止並指出行號，這次執行的資料不會寫入任何一筆：
+
+```
+ETL stopped: line 4: Torque [Nm] has invalid value 'abc'
+```
+
+> 目前遇到壞資料會整批中止；之後會改成把壞資料退回 `etl_rejects`、其他資料照常寫入。
 
 ## 測試
 
