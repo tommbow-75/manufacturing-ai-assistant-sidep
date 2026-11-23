@@ -11,3 +11,7 @@ ETL 寫入途中如果失敗，資料庫可能停在半套狀態，下游的模�
 ## Consequences
 - 正面：每次執行只有「完整成功」或「完全沒發生」兩種結果；失敗原因可以追查。
 - 負面：要管理兩條連線；資料量到百萬筆時，長交易會造成鎖定和 undo log 膨脹，屆時要改成分批確認（列為面試延伸題）。
+
+## 實作補充（ticket 03）
+- `running`、`failed`、`skipped` 由獨立的 autocommit 連線寫入；`success` 則寫在資料交易**裡面**，跟資料列、退回列同一個 commit。這樣不會出現「資料已確認、狀態仍是 `running`」的窗口。
+- 子表外鍵會對 `etl_runs` 那一列取共享鎖，所以失敗時必須先撤回並關閉資料連線，再由紀錄連線寫 `failed`（否則會等鎖到 `innodb_lock_wait_timeout`）。細節見 `docs/schema.md` 第 3 節。
