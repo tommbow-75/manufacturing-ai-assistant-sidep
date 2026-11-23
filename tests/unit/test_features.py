@@ -104,3 +104,30 @@ def test_missing_raw_column_is_named_in_the_error():
 def test_unknown_quality_type_is_rejected():
     with pytest.raises(ValueError, match="quality_type.*'X'"):
         features({**UDI_1, "quality_type": "X"})
+
+
+def test_raw_only_variant_drops_the_derived_features():
+    # D15-B control: the same raw readings, without temp_diff_k, power_w, strain_min_nm.
+    out = FeatureBuilder(derived=False).fit_transform(pd.DataFrame([UDI_1, UDI_78]))
+
+    assert list(out.columns) == [
+        "air_temp_k", "process_temp_k", "rotational_speed_rpm", "torque_nm", "tool_wear_min",
+        "quality_type_L", "quality_type_M", "quality_type_H",
+    ]
+    assert list(FeatureBuilder(derived=False).get_feature_names_out()) == list(out.columns)
+    assert out.loc[1].tolist() == [298.8, 308.9, 1455, 41.3, 208, 1, 0, 0]
+
+
+def test_derived_features_are_on_by_default():
+    assert FeatureBuilder().derived is True
+    assert list(FeatureBuilder().get_feature_names_out()) == list(FEATURE_NAMES)
+
+
+def test_a_feature_step_saved_before_the_derived_switch_still_loads(tmp_path):
+    # Ticket 05 models were pickled when FeatureBuilder had no `derived` attribute.
+    old = FeatureBuilder()
+    del old.derived
+    path = tmp_path / "old.joblib"
+    joblib.dump(old, path)
+
+    assert joblib.load(path).transform(pd.DataFrame([UDI_1])).equals(features(UDI_1))

@@ -4,7 +4,7 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M2 模型與服務**（基準模型訓練）。
+> 開發中，目前進度：**M2 模型與服務**（模型選擇與成本法門檻）。
 
 ## 環境需求
 
@@ -287,7 +287,7 @@ metadata file: models/baseline-logreg-20261123-163101.json
 載回模型，給**原始讀值**（欄位名稱同資料庫）就能拿到故障機率，衍生特徵由 Pipeline 自己算：
 
 ```bash
-python -c "import glob, joblib, pandas as pd; p = joblib.load(sorted(glob.glob('models/*.joblib'))[-1]); print(p.predict_proba(pd.DataFrame([dict(quality_type='M', air_temp_k=298.1, process_temp_k=308.6, rotational_speed_rpm=1551, torque_nm=42.8, tool_wear_min=0), dict(quality_type='L', air_temp_k=298.9, process_temp_k=309.1, rotational_speed_rpm=1282, torque_nm=60.7, tool_wear_min=216)]))[:, 1].round(4))"
+python -c "import glob, joblib, pandas as pd; p = joblib.load(sorted(glob.glob('models/baseline-logreg-*.joblib'))[-1]); print(p.predict_proba(pd.DataFrame([dict(quality_type='M', air_temp_k=298.1, process_temp_k=308.6, rotational_speed_rpm=1551, torque_nm=42.8, tool_wear_min=0), dict(quality_type='L', air_temp_k=298.9, process_temp_k=309.1, rotational_speed_rpm=1282, torque_nm=60.7, tool_wear_min=216)]))[:, 1].round(4))"
 ```
 
 ```
@@ -295,6 +295,132 @@ python -c "import glob, joblib, pandas as pd; p = joblib.load(sorted(glob.glob('
 ```
 
 第一筆是 UDI 1 的讀值（正常），第二筆是自己編的「低轉速、高扭力、刀具磨耗 216 分鐘」讀值（過負荷）。
+
+### 7. 模型選擇與門檻
+
+在開發集上比較三種模型、選出主力模型，並用「漏報：誤報 = 10：1」的成本找判定門檻：
+
+```bash
+python -m ml.select
+```
+
+它沿用上一步的切分與**同一組 5 折**（輸出第三行的折指紋與 `python -m ml.train` 中繼資料裡的相同），比較邏輯迴歸、隨機森林、HistGradientBoosting 各自「有／無類別權重」共 6 組的 PR-AUC；在有類別權重的候選中（ADR-007）選 PR-AUC 最高者為主力模型；用主力模型的 **out-of-fold 機率**（每一筆都由沒看過它的那一折模型打分）找出 5:1、10:1、20:1 三種成本比下成本最低的門檻；再把精確率下限法、只用原始欄位、SPC ±3σ 三個對照組放進同一張表。最後用開發集全部資料重訓主力模型並存檔。**最終測試集在這一步仍然封存。**
+
+實際輸出（真實資料 10,000 筆，約 30 秒）：
+
+```
+training data: factory.sensor_readings | 10000 rows | 339 failures | latest ETL run 4 | sha256 af5001c47339
+dev set: 8000 rows (271 failures) | test set: 2000 rows (68 failures)
+folds: same 5 stratified folds as python -m ml.train; validation udi fingerprints b90e6bd2 94df7073 46710811 450ae65f beee8c66
+
+5-fold CV PR-AUC on the dev set (higher is better; random guessing ~ 0.034)
+  model                   weighting     fold 1  fold 2  fold 3  fold 4  fold 5     mean     std
+  logistic_regression     balanced      0.4249  0.5876  0.4501  0.4294  0.3865   0.4557  0.0691
+  logistic_regression     none          0.4537  0.6224  0.5037  0.4756  0.4472   0.5005  0.0640
+  random_forest           balanced      0.8967  0.9077  0.9343  0.8657  0.8541   0.8917  0.0289
+  random_forest           none          0.9158  0.9198  0.9203  0.8766  0.8536   0.8972  0.0272
+  hist_gradient_boosting  balanced      0.9111  0.8959  0.9410  0.8656  0.8526   0.8932  0.0317  <- primary
+  hist_gradient_boosting  none          0.8954  0.8874  0.9259  0.8801  0.8471   0.8872  0.0254
+primary: hist_gradient_boosting, class_weight=balanced (highest mean PR-AUC among the class-weighted candidates, ADR-007)
+best overall: random_forest, no_weighting (mean PR-AUC 0.8972)
+
+threshold by expected cost (primary model, out-of-fold probabilities on the dev set, thresholds 0.01..0.99)
+  FN:FP   threshold    TP    FP    FN     TN   recall  precision   cost  cost/reading
+  5:1          0.69   224    13    47   7716   0.8266     0.9451    248        0.0310
+  10:1         0.20   230    59    41   7670   0.8487     0.7958    469        0.0586  <- used
+  20:1         0.05   236   151    35   7578   0.8708     0.6098    851        0.1064
+
+threshold vs cost (every 0.05, plus each ratio's minimum; full table in the CSV below)
+  threshold    TP    FP    FN   cost 5:1  cost 10:1  cost 20:1
+       0.05   236   151    35        326        501        851  <- min 20:1
+       0.10   231   107    40        307        507        907
+       0.15   230    77    41        282        487        897
+       0.20   230    59    41        264        469        879  <- min 10:1
+       0.25   228    51    43        266        481        911
+       0.30   227    46    44        266        486        926
+       0.35   226    39    45        264        489        939
+       0.40   226    33    45        258        483        933
+       0.45   225    29    46        259        489        949
+       0.50   225    23    46        253        483        943
+       0.55   224    20    47        255        490        960
+       0.60   224    18    47        253        488        958
+       0.65   224    17    47        252        487        957
+       0.69   224    13    47        248        483        953  <- min 5:1
+       0.70   224    13    47        248        483        953
+       0.75   223    10    48        250        490        970
+       0.80   223     9    48        249        489        969
+       0.85   222     8    49        253        498        988
+       0.90   220     6    51        261        516       1026
+       0.95   218     4    53        269        534       1064
+
+comparison with the controls (out-of-fold on the dev set, cost at 10:1)
+  method                              PR-AUC  threshold   recall  precision    FN    FP  cost 10:1
+  primary, min cost 10:1 (hgb)        0.8932       0.20   0.8487     0.7958    41    59        469
+  precision >= 0.5 (D13-B)            0.8932       0.02   0.8782     0.5118    33   227        557
+  raw features only (D15-B)           0.7930       0.25   0.8376     0.5732    44   169        609
+  SPC +-3 sigma (D16)                    N/A  +-3 sigma   0.1808     0.2768   222   128       2348
+
+model file:    models/hgb-balanced-20261123-164819.joblib
+metadata file: models/hgb-balanced-20261123-164819.json
+current model: models/current.json
+cost table:    reports/threshold-cost-hgb-balanced-20261123-164819.csv
+test set: 2000 rows, sealed; evaluate once with python -m ml.select --evaluate-test
+```
+
+- **PR-AUC 表**選模型（跟門檻無關）；**門檻表**選切點（成本 = 10 × 漏報 + 1 × 誤報，單位是「一次誤報」）。兩件事分開做（D13、ADR-006）。
+- `<- used` 是寫進中繼資料的門檻；5:1、20:1 是敏感度比較：漏報越貴，門檻越低、警報越多。
+- `models/current.json` 指向目前的主力模型（預測 API 會讀它）；`models/<版本>.json` 中繼資料含門檻、成本比、三種成本比的門檻、6 組 CV 比較、對照組、特徵分佈基準（漂移偵測用）、資料來源、scikit-learn 版本。
+- 完整的「門檻 vs 成本」表（0.01～0.99）存在 `reports/threshold-cost-<版本>.csv`（不進 git）。
+- 同一份資料重跑，數字相同（固定 seed、同一組折）；版本名稱會不同，`current.json` 會指向新的版本。
+- 結果解讀見 [`docs/experiments.md`](docs/experiments.md) EXP-02。
+
+**最終測試集只評估一次**。選完模型和門檻後執行：
+
+```bash
+python -m ml.select --evaluate-test
+```
+
+實際輸出：
+
+```
+final-test set, evaluated once: hgb-balanced-20261123-164819 at 2026-11-23T16:48:56+00:00
+  test set: 2000 rows (68 failures), never used for any choice
+  PR-AUC: 0.9003   (CV mean on the dev set: 0.8932)
+  threshold 0.20 (cost 10:1):
+    TP 58  FP 19  FN 10  TN 1913
+    recall 0.8529  precision 0.7532  cost 119  cost/reading 0.0595
+  at the other cost ratios' thresholds:
+    5:1    threshold 0.69: TP 57 FP 1 FN 11 TN 1931  recall 0.8382  precision 0.9828  cost 56
+    10:1   threshold 0.20: TP 58 FP 19 FN 10 TN 1913  recall 0.8529  precision 0.7532  cost 119
+    20:1   threshold 0.05: TP 61 FP 39 FN 7 TN 1893  recall 0.8971  precision 0.6100  cost 179
+recorded in the model metadata and in test-set-ledger.json next to it; a second evaluation is refused
+```
+
+再執行一次會被拒絕（exit code 3），結果不會被覆寫：
+
+```
+refused: the test set was already evaluated for hgb-balanced-20261123-164819 at 2026-11-23T16:48:56+00:00 (PR-AUC 0.9003); it is used only once
+```
+
+- 結果寫進模型中繼資料（`test_set_evaluated: true`、`test_result`）和 `models/test-set-ledger.json`。帳本用「測試集的列」的指紋記錄，所以重新 `python -m ml.select` 產生新模型後，同一份測試集也不能再評估一次（會顯示 `these test rows were already evaluated`）。
+- 資料庫的資料在選模型之後被改過時，評估會拒絕並要求重新選模型（測試集可能已經不同）。
+- 這個保護是防「不小心」，不是防故意：刻意不提供 `--force`。真的要重來（例如換了資料），刪除 `models/test-set-ledger.json` 並在 `docs/experiments.md` 註明原因。
+- 如果你在本機第一次執行，數字應與上面相同（在你的機器上這是第一次使用測試集）。
+
+載回主力模型，給原始讀值，拿到機率，再用中繼資料的門檻判定：
+
+```bash
+python -c "import json, joblib, pandas as pd; c = json.load(open('models/current.json')); m = json.load(open('models/' + c['metadata_file'])); p = joblib.load('models/' + c['model_file']); X = pd.DataFrame([dict(quality_type='M', air_temp_k=298.1, process_temp_k=308.6, rotational_speed_rpm=1551, torque_nm=42.8, tool_wear_min=0), dict(quality_type='L', air_temp_k=298.9, process_temp_k=309.1, rotational_speed_rpm=1282, torque_nm=60.7, tool_wear_min=216), dict(quality_type='L', air_temp_k=302.5, process_temp_k=310.8, rotational_speed_rpm=1360, torque_nm=48.0, tool_wear_min=120)]); proba = p.predict_proba(X)[:, 1]; print(c['model_version'], '| threshold', m['threshold'], '| FN:FP =', str(m['cost_ratio']['fn']) + ':1'); [print(f'reading {i}: probability {v:.4f} -> alarm {int(v >= m[\"threshold\"])}') for i, v in enumerate(proba, 1)]"
+```
+
+```
+hgb-balanced-20261123-164819 | threshold 0.2 | FN:FP = 10:1
+reading 1: probability 0.0000 -> alarm 0
+reading 2: probability 1.0000 -> alarm 1
+reading 3: probability 0.9998 -> alarm 1
+```
+
+第 1 筆是 UDI 1 的讀值（正常）；第 2 筆是自己編的過負荷讀值（磨耗 216 分鐘 × 扭力 60.7）；第 3 筆是自己編的散熱不良讀值（溫差 8.3 K、轉速 1,360 rpm）。三筆都不是從測試集拿的。
 
 ## 測試
 
@@ -331,7 +457,7 @@ pytest
 | [`docs/data-sources.md`](docs/data-sources.md) | 資料來源與授權 |
 | [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則 |
 | [`docs/sample-quality-report.json`](docs/sample-quality-report.json) | 真實檔第一次載入的完整品質報告（範例） |
-| [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果與解讀 |
+| [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果、模型選擇與門檻、最終測試集結果與解讀 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 
 ## 資料來源與引用

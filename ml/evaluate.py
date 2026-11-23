@@ -68,3 +68,20 @@ def cross_validate_pipeline(
 
 def _udis_sha256(udis: np.ndarray) -> str:
     return hashlib.sha256(",".join(str(u) for u in sorted(int(u) for u in udis)).encode()).hexdigest()
+
+
+def out_of_fold_predictions(estimator, X: pd.DataFrame, y: np.ndarray, folds: Folds, *, proba: bool = True) -> np.ndarray:
+    """One prediction per row, each made by a copy of `estimator` that never saw that row.
+
+    Same folds as cross_validate_pipeline. proba=True gives the failure probability
+    (predict_proba[:, 1]); proba=False gives the estimator's own 0/1 output (predict),
+    for rules without probabilities such as the SPC +-3 sigma control.
+    """
+    y = np.asarray(y)
+    out = np.full(len(y), np.nan)
+    for train_idx, val_idx in folds:
+        model = clone(estimator).fit(X.iloc[train_idx], y[train_idx])
+        out[val_idx] = model.predict_proba(X.iloc[val_idx])[:, 1] if proba else model.predict(X.iloc[val_idx])
+    if np.isnan(out).any():
+        raise ValueError("the folds do not cover every row exactly once")
+    return out
