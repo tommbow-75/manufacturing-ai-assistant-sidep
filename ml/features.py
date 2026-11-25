@@ -27,6 +27,8 @@ QUALITY_TYPE_COLUMNS = [f"quality_type_{t}" for t in QUALITY_TYPES]
 # columns are never among them: the failure modes are the answer itself (leakage),
 # machine_id is simulated (ADR-003), and udi / product_id / reading_ts carry no physics.
 FEATURE_NAMES = [*NUMERIC_COLUMNS, *DERIVED_COLUMNS, *QUALITY_TYPE_COLUMNS]
+# D15-B control (ticket 06): the same model without the derived features.
+RAW_FEATURE_NAMES = [*NUMERIC_COLUMNS, *QUALITY_TYPE_COLUMNS]
 
 _RPM_TO_RAD_PER_S = 2 * math.pi / 60
 
@@ -40,7 +42,13 @@ class FeatureBuilder(TransformerMixin, BaseEstimator):
       strain_min_nm = tool_wear_min * torque_nm                    (OSF)
     quality_type becomes three 0/1 columns, always all three, even if the input has
     only one type. Other input columns are ignored.
+
+    derived=False drops the three derived features (RAW_FEATURE_NAMES): the D15-B control
+    that shows how much the derived features are worth.
     """
+
+    def __init__(self, derived: bool = True):
+        self.derived = derived
 
     def fit(self, X: pd.DataFrame, y=None) -> FeatureBuilder:
         _check(X)
@@ -55,10 +63,18 @@ class FeatureBuilder(TransformerMixin, BaseEstimator):
         quality_type = X["quality_type"].reset_index(drop=True)
         for t, column in zip(QUALITY_TYPES, QUALITY_TYPE_COLUMNS):
             out[column] = (quality_type == t).astype(int)
-        return out[FEATURE_NAMES]
+        return out[self._names()]
 
     def get_feature_names_out(self, input_features=None):
-        return np.asarray(FEATURE_NAMES, dtype=object)
+        return np.asarray(self._names(), dtype=object)
+
+    def _names(self) -> list[str]:
+        return FEATURE_NAMES if self.derived else RAW_FEATURE_NAMES
+
+    def __setstate__(self, state: dict) -> None:
+        # Pipelines saved by ticket 05 predate `derived`: they always used the derived features.
+        state.setdefault("derived", True)
+        super().__setstate__(state)
 
     def __sklearn_is_fitted__(self) -> bool:
         return True  # nothing to learn
