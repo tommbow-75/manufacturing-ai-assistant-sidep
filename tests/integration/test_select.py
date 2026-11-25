@@ -120,6 +120,26 @@ def test_loaded_primary_model_goes_from_raw_readings_to_alarms_with_the_saved_th
     assert list(alarms) == [0, 1]
 
 
+def test_the_prediction_api_serves_what_ml_select_saved(selected):
+    # The seam between ticket 06 and ticket 07: the API reads the real ml.select output
+    # (file names and metadata keys), not only the hand-made folders of the unit tests.
+    from fastapi.testclient import TestClient
+
+    from api.main import create_app
+    from common.config import ApiSettings
+
+    _, metadata = current(selected["models"])
+    client = TestClient(create_app(ApiSettings(model_dir=selected["models"], max_batch_size=10)))
+
+    health = client.get("/health")
+    body = client.post("/predict", json={"readings": [NORMAL_READING, FAILURE_READING]}).json()
+
+    assert health.status_code == 200
+    assert (health.json()["model_version"], health.json()["threshold"]) == (metadata["model_version"], metadata["threshold"])
+    assert (body["model_version"], body["threshold"]) == (metadata["model_version"], metadata["threshold"])
+    assert [p["failure_predicted"] for p in body["predictions"]] == [False, True]
+
+
 def test_compares_three_models_with_and_without_class_weight_on_the_folds_of_ml_train(selected):
     _, metadata = current(selected["models"])
     comparison = metadata["cv"]["comparison"]

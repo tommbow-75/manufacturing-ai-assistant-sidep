@@ -66,3 +66,32 @@ def test_password_is_hidden_from_repr():
 def test_root_settings_have_no_database():
     s = load_mysql_root_settings(FULL_ENV)
     assert (s.user, s.password, s.database) == ("root", "fake-root", None)
+
+
+# --- prediction API settings (ticket 07) ---------------------------------------------
+
+
+def test_api_settings_default_to_the_models_folder_and_1000_readings_per_request():
+    from pathlib import Path
+
+    from common.config import load_api_settings
+
+    s = load_api_settings({})
+    assert (s.model_dir, s.max_batch_size) == (Path("models"), 1000)
+
+
+def test_api_settings_read_model_dir_and_batch_limit_from_the_environment():
+    from pathlib import Path
+
+    from common.config import load_api_settings
+
+    s = load_api_settings({"MODEL_DIR": "/srv/models", "PREDICT_MAX_BATCH": "50"})
+    assert (s.model_dir, s.max_batch_size) == (Path("/srv/models"), 50)
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "ten", "2.5"])
+def test_api_batch_limit_must_be_a_positive_integer(bad):
+    from common.config import load_api_settings
+
+    with pytest.raises(ValueError, match="PREDICT_MAX_BATCH"):
+        load_api_settings({"PREDICT_MAX_BATCH": bad})

@@ -1,3 +1,9 @@
+# Services are grouped with profiles (D39):
+#   docker compose up -d                                   MySQL only (no profile: always started)
+#   docker compose --profile api up -d --build             + the prediction API on port ${API_PORT:-8000}
+#   docker compose --profile etl run --rm etl [command]    one-off ETL / training job, then removed
+# Containers reach MySQL by its service name (MYSQL_HOST=mysql, port 3306 inside the
+# compose network); the values in .env (127.0.0.1, MYSQL_PORT) are for commands run on the host.
 services:
   mysql:
     image: mysql:8.4
@@ -23,6 +29,44 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+
+  # Prediction API (D20). It never reads the database, so it does not wait for MySQL.
+  api:
+    profiles: ["api"]
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    environment:
+      MODEL_DIR: models  # inside the container: /app/models, the folder mounted below
+      PREDICT_MAX_BATCH: ${PREDICT_MAX_BATCH:-1000}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      # Models are mounted read-only, never built into the image: a new python -m ml.select
+      # needs only `docker compose --profile api restart api`, no rebuild.
+      - ./models:/app/models:ro
+
+  # One-off jobs (D12): ETL by default, or any python -m command after the service name.
+  etl:
+    profiles: ["etl"]
+    build:
+      context: .
+      target: etl
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      # No MYSQL_ROOT_PASSWORD: the jobs use the application account only.
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - ./models:/app/models
+      - ./reports:/app/reports
 
 volumes:
   mysql_data:

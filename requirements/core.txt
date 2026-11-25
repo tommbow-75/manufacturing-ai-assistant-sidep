@@ -1,0 +1,11 @@
+# ETL and model training: python -m etl.load, ml.train, ml.select (and the ETL image).
+# Pinned versions (D8). Upgrade on purpose, then re-run the tests.
+PyMySQL==1.2.4
+python-dotenv==1.2.4
+# A saved model only loads with the scikit-learn version that wrote it (ADR-008):
+# after upgrading, re-run python -m ml.select. The API refuses a model saved with another version.
+numpy==2.4.6
+pandas==3.1.1
+scikit-learn==1.9.1
+scipy==1.17.1
+joblib==1.6.0

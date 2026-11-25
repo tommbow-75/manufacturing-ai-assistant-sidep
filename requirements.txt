@@ -1,11 +1,6 @@
-# Pinned versions (D8). Upgrade on purpose, then re-run the tests.
-PyMySQL==1.2.4
-python-dotenv==1.2.4
+# Everything for local development and CI: the API and ETL packages, plus the test tools.
+# The container images install only their part: requirements/core.txt (ETL, training)
+# or requirements/api.txt (prediction API). Pinned versions (D8).
+-r requirements/api.txt
 pytest==9.2.0
-# Model training (M2). A saved model only loads with the scikit-learn version that
-# wrote it (ADR-008): after upgrading, re-run python -m ml.train.
-numpy==2.4.6
-pandas==3.1.1
-scikit-learn==1.9.1
-scipy==1.17.1
-joblib==1.6.0
+httpx==0.28.1  # fastapi.testclient.TestClient
