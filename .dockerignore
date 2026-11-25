@@ -1,4 +1,5 @@
-# Allowlist: the images get only the code and the requirements files they install.
+# Allowlist: the images get only the code, the requirements files they install and the
+# Streamlit settings.
 # Everything else stays out, in particular .env (secrets), data/raw (data), models/
 # (mounted at run time, never baked in), reports/, .venv and .git.
 *
@@ -7,5 +8,7 @@
 !etl/
 !ml/
 !api/
+!dashboard/
+!.streamlit/
 **/__pycache__
 **/*.pyc

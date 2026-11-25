@@ -13,7 +13,7 @@
 | 數值型別 | 溫度、扭力用 `DECIMAL(5,1)` | 精確小數，避免 FLOAT 的 0.1 誤差影響 hash 與比對 |
 | 機台編號 | `machine_id` 用整數 1–10 | 「3 號機」直接對應 `machine_id = 3`；避免與 Product ID 的 `M` 開頭混淆 |
 | 模擬欄位 | `machine_id`、`reading_ts`，`machines` 整張表 | AI4I 沒有這些資訊；規則固定、可重現，並在欄位 COMMENT 標註 `SIMULATED` |
-| 預測紀錄 | `prediction_logs` 一筆讀值一列，輸入拆成各自欄位 | 漂移偵測（`/metrics`）、儀表板（09）、`query_sql`（13）都直接用 SQL 讀；見第 3 節 |
+| 預測紀錄 | `prediction_logs` 一筆讀值一列，輸入拆成各自欄位 | 漂移偵測（`/metrics`）、`query_sql`（13）直接用 SQL 讀，儀表板（09）經 `/metrics` 顯示；見第 3 節 |
 
 ## 2. ER 圖
 
@@ -160,7 +160,7 @@ erDiagram
 - `reason`：所有錯誤原因，以 `; ` 串接；超過 255 字元時截斷並以 `...` 結尾（完整內容仍可由 `raw_line` 重新檢查）。
 
 ### `prediction_logs`（預測紀錄，D21、ticket 08）
-`POST /predict` 每回答一筆讀值就寫一列，`GET /metrics` 用它算漂移（PSI），儀表板（09）畫圖、`query_sql`（13，白名單內）讓 LLM 查詢。
+`POST /predict` 每回答一筆讀值就寫一列，`GET /metrics` 用它算漂移（PSI），儀表板（09）經 `/metrics` 顯示、`query_sql`（13，白名單內）讓 LLM 查詢。
 
 | 欄位 | 型別 | 說明 |
 |---|---|---|

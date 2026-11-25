@@ -1,6 +1,7 @@
 # Services are grouped with profiles (D39):
 #   docker compose up -d                                   MySQL only (no profile: always started)
 #   docker compose --profile api up -d --build             + the prediction API on port ${API_PORT:-8000}
+#   docker compose --profile dashboard up -d --build       + the API + the dashboard on port ${DASHBOARD_PORT:-8501}
 #   docker compose --profile etl run --rm etl [command]    one-off ETL / training job, then removed
 # Containers reach MySQL by its service name (MYSQL_HOST=mysql, port 3306 inside the
 # compose network); the values in .env (127.0.0.1, MYSQL_PORT) are for commands run on the host.
@@ -34,7 +35,8 @@ services:
   # prediction log there (best effort), so it does not wait for MySQL: with MySQL down,
   # /predict still answers and /metrics answers 503.
   api:
-    profiles: ["api"]
+    # Also in the dashboard profile: half of the dashboard (risk scores, drift) comes from it.
+    profiles: ["api", "dashboard"]
     build:
       context: .
       target: api
@@ -56,6 +58,26 @@ services:
       # Models are mounted read-only, never built into the image: a new python -m ml.select
       # needs only `docker compose --profile api restart api`, no rebuild.
       - ./models:/app/models:ro
+
+  # Monitoring dashboard (D22, ticket 09). Reads history from MySQL and calls the API for
+  # risk scores and drift. No depends_on: with the API or MySQL down the page still loads
+  # and says which sections are unavailable and why (`docker compose stop api` to see it).
+  dashboard:
+    profiles: ["dashboard"]
+    build:
+      context: .
+      target: dashboard
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:8000
+      DASHBOARD_RISK_TTL_S: ${DASHBOARD_RISK_TTL_S:-300}
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
 
   # One-off jobs (D12): ETL by default, or any python -m command after the service name.
   etl:

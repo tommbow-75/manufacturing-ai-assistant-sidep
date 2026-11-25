@@ -4,7 +4,7 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M2 模型與服務**（預測 API 與容器化）。
+> 開發中，目前進度：**M2 模型與服務**（預測 API、漂移偵測、監控儀表板）。
 
 ## 環境需求
 
@@ -776,7 +776,116 @@ docker compose start mysql
 
 等 MySQL 變回 `healthy`（約 10 秒，`docker compose ps`），`/metrics` 就恢復 200，不用重啟 API。
 
-### 10. 用容器執行 ETL 與訓練（選用）
+### 10. 監控儀表板
+
+用 Streamlit 把前面幾步串成一頁：現場人員打開網頁，由上到下看到**機台狀態 → 故障率趨勢 → SPC 管制圖與功率 Cpk → 漂移指標**（D22 規定的順序）。
+
+![監控儀表板（API 與資料庫都正常）](.scratch/tickets/evidence/09-dashboard-full.png)
+
+| 區塊 | 資料來源 | 看什麼 |
+|---|---|---|
+| 1. 機台狀態 | MySQL 取每台機台**最新一筆讀值** → **一次批次**呼叫 `POST /predict` | 10 台機台的最新讀值、故障機率、判定（機率 ≥ 門檻標成「警報」並以紅底顯示）、模型版本、門檻、分數計算時間。風險分數快取 `DASHBOARD_RISK_TTL_S` 秒（預設 300） |
+| 2. 故障率趨勢 | MySQL（`sensor_readings`），每天、每台機台 | 藍線 3 號機、黑色虛線「其他 9 台合計」（故障數 ÷ 讀值數，不是各台故障率的平均）、灰色細線其他各機台；下方是最後一天 3 號機 vs 其他機台 |
+| 3. SPC 管制圖與功率 Cpk | MySQL，功率 W = 扭力 × 轉速 × 2π／60（與模型特徵同一個函式 `ml.features.power_w`） | 每一筆讀值的功率、中心線、±3σ 管制界限（紅色虛線）、規格界限 3,500／9,000 W（黃色點線）、超出管制界限的點（紅點）；基準期與監控期的 Cp、Cpk 與判讀。可選機台（預設 3 號機，或全部機台） |
+| 4. 漂移指標 | `GET /metrics`（第 9 步） | 整體等級、比較的筆數、12 項的 PSI 與等級（注意黃底、警示紅底）；樣本不足時顯示「樣本不足：目前只有 N 筆」 |
+
+頁面上的模擬情境要明講：**機台編號與時間軸是模擬的，3 號機後段故障變多是刻意設計的展示情境（ADR-003）**，頁首與趨勢圖下方都有註明。
+
+#### 啟動方式一：用 docker compose（建議）
+
+需要 `models/current.json`（第 7 步）、正式庫有資料（第 5 步）：
+
+```bash
+docker compose --profile dashboard up -d --build
+```
+
+`dashboard` profile 會一起帶起 MySQL、**預測 API** 和儀表板（API 同時屬於 `api` 與 `dashboard` 兩個 profile，因為儀表板一半的內容來自它）。第一次會建置儀表板映像（約 1～2 分鐘）。確認三個服務都是 `healthy`：
+
+```bash
+docker compose --profile dashboard ps
+```
+
+```
+NAME                IMAGE             COMMAND                  SERVICE     CREATED          STATUS                    PORTS
+wt-09-api-1         wt-09-api         "uvicorn api.main:ap…"   api         35 seconds ago   Up 34 seconds (healthy)   0.0.0.0:8000->8000/tcp
+wt-09-dashboard-1   wt-09-dashboard   "streamlit run dashb…"   dashboard   35 seconds ago   Up 33 seconds (healthy)   0.0.0.0:8501->8501/tcp
+wt-09-mysql-1       mysql:8.4         "docker-entrypoint.s…"   mysql       35 seconds ago   Up 34 seconds (healthy)   0.0.0.0:3306->3306/tcp, 33060/tcp
+```
+
+（前綴是專案資料夾名稱，上面是驗證用的 `wt-09`。）用瀏覽器打開 **http://localhost:8501**（WSL2 的埠會自動轉到 Windows，直接在 Windows 的瀏覽器開即可）。
+
+- 容器內 `API_URL=http://api:8000`、`MYSQL_HOST=mysql`（compose 網路的服務名稱），帳密從 `.env` 帶入。
+- 埠號用 `.env` 的 `DASHBOARD_PORT` 改（預設 8501）；快取秒數用 `DASHBOARD_RISK_TTL_S`。
+- 停止：`docker compose --profile dashboard down`（不加 `-v`，MySQL 資料保留）。
+
+#### 啟動方式二：本機直接執行
+
+API 要先在跑（第 8 步任一方法）。在專案根目錄、已啟用虛擬環境：
+
+```bash
+streamlit run dashboard/app.py
+```
+
+```
+  You can now view your Streamlit app in your browser.
+
+  Local URL: http://localhost:8501
+  Network URL: http://192.0.2.2:8501
+```
+
+（`Network URL` 依你的機器而定；有些環境還會多一行 `External URL` 或 IPv6 的提示，可以忽略。）打開 http://localhost:8501。
+
+設定從 `.env` 讀：`MYSQL_*`（同 ETL）、`API_URL`（預設 `http://127.0.0.1:8000`）、`DASHBOARD_RISK_TTL_S`（預設 300）。`.streamlit/config.toml` 關掉了使用統計回傳與自動開瀏覽器。按 `Ctrl+C` 停止。兩種方式都用 8501 埠，請擇一。
+
+#### 各區塊的數字（真實資料）
+
+- **機台狀態**：最新讀值都在 2026-10-07 22:09～22:39；目前模型下 10 台都是「正常」（0 / 10），機率最高的是 8 號機（刀具磨耗 210 分鐘，約 2.07%）、1 號機（約 0.27%），門檻 0.2。
+- **故障率趨勢**：最後一天（10-07）**3 號機 7.80%**（11／141），其他 9 台合計 **1.15%**（14／1,219），差 +6.65 個百分點；第 1～4 天 3 號機跟其他機台沒有差別。第 3～4 天全廠一起升高是 AI4I 原始資料的分佈（跟模擬無關），AI4I 本身後段故障也比較少，所以要看「同一天跨機台比較」，而不是 3 號機自己的前後變化（`docs/schema.md` 第 4 節）。
+- **SPC（3 號機）**：管制界限用 3 號機**前 3 天（10-01～10-03，基準期）427 筆**估計：中心線 **6,231.8 W**、σ 1,039.3 W、**LCL 3,114.0 W、UCL 9,349.6 W**；超出管制界限的點：基準期 2／427、監控期（10-04 起）4／553。
+- **功率 Cpk（3 號機）**：基準期 **Cp 0.882、Cpk 0.876**；監控期 μ 6,364.2 W、σ 1,154.9 W，**Cp 0.794、Cpk 0.761**；兩段都是「不足（< 1.0）」，監控期更差（規格外的讀值 3 → 9 筆）。選「全部機台」：管制界限 3,087.5～9,462.7 W，Cpk 基準期 0.855、監控期 0.845。
+- **怎麼讀**：管制界限（3,114～9,350 W）比規格界限（3,500～9,000 W）**還寬**，代表製程「正常的晃動」就會做出規格外的東西——這就是 Cpk < 1 的意思，也是 AI4I 有功率故障（PWF）的原因。落在 9,000～9,350 W 之間的點「在管制內、但不合規格」，管制圖不會叫，規格界限會。觀念見 `docs/interview-notes.md` M2-5。
+- **漂移指標**：顯示 `/metrics` 的結果。剛跑完第 9 步的示範腳本時，最近 500 筆是偏移過的資料，所以整體是「警示」（兩個溫度、刀具磨耗、磨耗 × 扭力、預測機率）；從沒送過預測時顯示「樣本不足」。
+
+#### 儀表板也會寫預測紀錄
+
+儀表板呼叫 `/predict` 跟任何呼叫端一樣，**這 10 筆讀值會寫進 `prediction_logs`**，也會算進 `/metrics` 的 500 筆視窗。我們選擇**不改 API**（不加「來源」欄位），把它當成正常流量，理由：
+- 它們是 `sensor_readings` 裡的**真實讀值**，送給模型的方式和其他呼叫端一樣；真正的工廠裡「每台機台最新的讀值」每分鐘都在變，這正是 `/metrics` 該監控的輸入。
+- 一次只有 10 筆，而且有快取：同一組讀值在 `DASHBOARD_RISK_TTL_S`（300 秒）內不會重算，頁面也不會自己重新整理，只有有人打開或操作頁面時才可能重算。
+
+要知道的副作用（雲端實測）：
+- 第 9 步示範後（500 筆都是偏移資料）打開儀表板一次，視窗變成 490 筆偏移 + 10 筆真實讀值，`air_temp_k` 的 PSI 從 5.83 變成 5.00（仍是警示）。
+- 這份資料是靜態的，最新讀值永遠是同 10 筆。如果長時間開著並反覆重新整理（每 5 分鐘一次、約 4 小時、50 次），視窗會被同樣 10 筆讀值填滿，PSI 會出現假的「警示」。展示時要注意；真正的產線不會有這個問題。
+- 要區分來源，作法是 API 接受一個選填的來源標記（例如標頭 `X-Client`）並記進 `prediction_logs`、`/metrics` 只算現場流量；這會改到 08 的 API 與資料表，目前不做（見 interview-notes M2-5 延伸）。
+
+#### 降級：API 或資料庫停掉時
+
+每個區塊各自取資料，取不到時只有**那個區塊**顯示黃色提示與原因，其他區塊照常顯示，整頁不會出錯。停掉 API：
+
+```bash
+docker compose --profile dashboard stop api
+```
+
+重新整理頁面（按頁面上的「重新整理（清除快取）」：風險分數有快取，不清除的話 5 分鐘內仍會顯示停掉前算好的分數與當時的計算時間）：
+
+![API 停掉時：機台狀態只剩讀值、漂移指標顯示原因，趨勢與 SPC 照常](.scratch/tickets/evidence/09-dashboard-api-down.png)
+
+- **機台狀態**：「預測 API 無法提供風險分數，下表只有最新讀值」，原因 `cannot reach the prediction API at http://api:8000: ConnectError: [Errno -2] Name or service not known`；表格仍列出 10 台的最新讀值與功率。
+- **漂移指標**：「漂移指標無法取得」，同樣的原因。
+- **故障率趨勢、SPC**：照常（只需要資料庫）。
+
+恢復：
+
+```bash
+docker compose --profile dashboard start api
+```
+
+等 API 變回 `healthy`（約 10 秒），重新整理頁面即恢復，不用重啟儀表板：取不到的結果**不會被快取**。
+
+停掉資料庫（`docker compose --profile dashboard stop mysql`）時則相反：前三個區塊顯示「資料庫無法使用」與原因；漂移指標顯示 API 回的 503（`prediction log not available: ...`），因為 `/metrics` 也要讀資料庫。`docker compose --profile dashboard start mysql` 後恢復。
+
+![資料庫停掉時](.scratch/tickets/evidence/09-dashboard-db-down.png)
+
+### 11. 用容器執行 ETL 與訓練（選用）
 
 不想在本機裝 Python 套件時，ETL、`ml.train`、`ml.select` 都可以在容器裡跑（D12）。容器透過 compose 網路連 MySQL：位址是服務名稱 `mysql`、埠 3306（compose 會覆寫 `.env` 裡給本機用的 `127.0.0.1` 與 `MYSQL_PORT`），帳密從 `.env` 帶入，**不帶 root 密碼**。`data/raw` 唯讀掛載，`models/`、`reports/` 可寫。
 
@@ -819,7 +928,7 @@ docker compose --profile etl run --rm etl python -m ml.select
 
 | 層 | 位置 | 需要 MySQL | 說明 |
 |---|---|---|---|
-| 單元測試 | `tests/unit/` | 不需要 | 純邏輯，任何時候都能跑 |
+| 單元測試 | `tests/unit/` | 不需要 | 純邏輯，任何時候都能跑（儀表板的 API 呼叫測試會在測試裡真的啟動一個本機 API；頁面煙霧測試用 Streamlit 的 `AppTest`） |
 | 整合測試 | `tests/integration/` | 需要 | 連到獨立的測試資料庫 `factory_test`，不碰正式資料（預測紀錄、`/metrics`、資料庫斷線也在這裡測：斷線是真的連到關閉的埠或用錯的密碼） |
 
 第一次跑整合測試前（或 schema 有修改後），先建立測試資料庫。腳本會用 root 帳號**刪除並重建** `MYSQL_TEST_DATABASE`，再依檔名順序載入 `db/init/*.sql`（與正式庫第一次啟動時相同）：
