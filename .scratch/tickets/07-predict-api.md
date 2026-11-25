@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.2.2-predict-api
 **Blocked by:** 06 模型選擇與成本法門檻
-**Status:** todo
+**Status:** doing
 **學習目標:** 模型服務化：輸入驗證、訓練與服務一致性，以及服務在依賴缺失時如何優雅降級。
 
 **What to build:** `docker compose` 啟動後，任何人都可以對 `/predict` 送一筆或多筆原始感測值，取得故障機率、判定結果與模型版本；格式錯誤時回 422 並指出哪個欄位錯。`/health` 回報服務與模型是否已載入。API 本身不查資料庫，對外只有「原始讀值進、判定出」這個窄介面。ETL 也升級成可以用容器執行（D12），所有服務以 compose profiles 分組（D39）。
