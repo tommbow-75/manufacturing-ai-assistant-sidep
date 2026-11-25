@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.2.3-prediction-log-drift
 **Blocked by:** 07 預測 API 與容器化
-**Status:** todo
+**Status:** doing
 **學習目標:** 資料漂移與 PSI：模型上線後，怎麼知道它「看到的世界」已經變了。
 
 **What to build:** 每次預測都寫進 MySQL 的 `prediction_logs`；MySQL 掛掉時預測照常回傳，只記一筆警告。`/metrics` 以訓練資料的分佈為基準，即時計算各輸入特徵與預測機率的 PSI，回傳 JSON 並標示穩定／注意／警示等級。附一支示範腳本，送入刻意偏移的資料，擁有者可以看到 PSI 從穩定變成警示。
