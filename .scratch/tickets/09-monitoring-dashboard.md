@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.2.4-monitoring-dashboard
 **Blocked by:** 07 預測 API 與容器化、08 預測紀錄與漂移偵測
-**Status:** todo
+**Status:** doing
 **學習目標:** SPC 管制圖與 Cpk，以及它們跟模型風險分數的差異（規則式 vs 學習式）。
 
 **What to build:** 擁有者打開儀表板，依序看到：機台狀態表（每台最新風險分數即時呼叫 API，結果暫存幾分鐘）、故障率趨勢（直接讀 MySQL，看得出 3 號機後段上升）、SPC 管制圖（±3σ）與功率 Cpk（規格界限 3,500–9,000 W）、漂移指標（來自 `/metrics`）。API 沒啟動時，該區塊顯示提示，不會整頁錯誤。
