@@ -4,7 +4,7 @@ from common.config import load_mysql_settings
 
 pytestmark = pytest.mark.integration
 
-EXPECTED_TABLES = {"machines", "sensor_readings", "etl_runs", "etl_rejects"}
+EXPECTED_TABLES = {"machines", "sensor_readings", "etl_runs", "etl_rejects", "prediction_logs"}
 
 
 def test_connected_to_the_test_database(mysql_test_conn):

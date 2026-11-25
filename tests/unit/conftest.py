@@ -5,14 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sklearn.pipeline import Pipeline
 
-from model_fixtures import small_model, write_model_dir
-
-
-@pytest.fixture(scope="session")
-def trained_small_model() -> Pipeline:
-    return small_model()
+from model_fixtures import write_model_dir
 
 
 @pytest.fixture

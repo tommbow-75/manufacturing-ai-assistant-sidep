@@ -1,4 +1,4 @@
-"""Small models for the prediction API tests, trained here on synthetic data.
+"""Small models for the prediction API tests (unit and integration), trained here on synthetic data.
 
 No database and no real data: CI builds these in well under a second. The folder a
 fixture writes has the same layout python -m ml.select writes (current.json -> the
@@ -73,8 +73,13 @@ def constant_model(failures: int, rows: int) -> Pipeline:
 def write_model_dir(
     folder: Path, pipeline, *, version: str, threshold: float,
     sklearn_version: str | None = None, raw_input_columns: list[str] | None = None,
+    feature_distribution: dict | None = None,
 ) -> Path:
-    """Save `pipeline` the way python -m ml.select does: <version>.joblib, <version>.json, current.json."""
+    """Save `pipeline` the way python -m ml.select does: <version>.joblib, <version>.json, current.json.
+
+    feature_distribution: the drift baseline (ticket 08), shaped like ml.select writes it:
+    {"features": {name: {"cuts", "proportions"}}, "failure_probability": {"cuts", "proportions"}}.
+    """
     folder.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, folder / f"{version}.joblib")
     metadata = {
@@ -85,6 +90,8 @@ def write_model_dir(
         "threshold": threshold,
         "sklearn_version": sklearn_version or sklearn.__version__,
     }
+    if feature_distribution is not None:
+        metadata["feature_distribution"] = feature_distribution
     (folder / f"{version}.json").write_text(json.dumps(metadata), encoding="utf-8")
     (folder / "current.json").write_text(json.dumps({
         "model_version": version, "model_file": f"{version}.joblib", "metadata_file": f"{version}.json",
