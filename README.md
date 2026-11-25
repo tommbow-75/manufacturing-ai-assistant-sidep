@@ -77,11 +77,25 @@ python -m etl.load data/raw/ai4i2020.csv
 run 1: success | read 10000 | inserted 10000 | updated 0 | unchanged 0 | rejected 0
 ```
 
-同一份檔案再跑一次，資料不會重複寫入（冪等）：
+同一份檔案再跑一次：檔案內容（SHA-256）跟上一次成功的執行相同，ETL **一列都不讀**，直接記為 `skipped`（增量）：
 
 ```
-run 2: success | read 10000 | inserted 0 | updated 0 | unchanged 10000 | rejected 0
+run 2: skipped | file unchanged since run 1 (use --force to reload)
 ```
+
+加 `--force` 強制重跑：每一列都會重新讀取、比對，但逐筆指紋相同，所以全部是「未變動」，資料不會重複寫入（冪等）：
+
+```bash
+python -m etl.load data/raw/ai4i2020.csv --force
+```
+
+```
+run 3: success | read 10000 | inserted 0 | updated 0 | unchanged 10000 | rejected 0
+```
+
+只改了其中一筆的檔案（例如 UDI 2 的扭力 46.3 改成 46.9），檔案指紋不同，會逐筆比對，結果是 `updated 1 | unchanged 9999`：只有那一筆被更新。
+
+> 「跟上一次成功的執行相同」只看**最近一次** `success`：中間若載入過別的檔案，再載回舊檔就會照常處理。`skipped`、`failed` 的執行不算數。
 
 確認資料筆數與各機台分佈：
 
@@ -102,16 +116,16 @@ sed -e '4s/,49.4,/,999,/' -e '11s/,M,/,X,/' -e '21s/,298.9,/,,/' -e '31s/,309.4,
 python -m etl.load data/raw/ai4i2020_dirty.csv
 ```
 
-在上面兩次執行之後跑，實際輸出：
+在上面三次執行之後跑，實際輸出：
 
 ```
-run 3: success | read 10001 | inserted 0 | updated 0 | unchanged 9996 | rejected 5
+run 4: success | read 10001 | inserted 0 | updated 0 | unchanged 9996 | rejected 5
 ```
 
 被退回的列不會寫入，資料庫裡原本那幾筆維持上一次的值，所以其餘 9,996 筆都是「未變動」。查看退回原因：
 
 ```bash
-docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -t -e "SELECT line_no, reason, raw_line FROM etl_rejects WHERE run_id = 3;"'
+docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -t -e "SELECT line_no, reason, raw_line FROM etl_rejects WHERE run_id = 4;"'
 ```
 
 ```
@@ -128,10 +142,38 @@ docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYS
 
 `line_no` 是 CSV 的行號（標頭是第 1 行），可以直接用編輯器跳到那一行對照。
 
-標頭缺少必要欄位時（例如欄名打錯），整個檔案不處理：
+#### 失敗時整批撤回
+
+整個檔案在**一個交易**裡寫入：感測資料、退回紀錄和「這次執行成功」的標記一起確認，或一起撤回。中途發生任何錯誤（資料庫拒絕寫入、連線中斷、標頭缺欄……），這次執行寫過的資料列與退回列全部撤回，資料庫維持執行前的樣子；`etl_runs` 仍會留下一筆 `failed` 與錯誤原因（用另一條連線寫入），指令以非 0 結束。
+
+例如標頭缺少必要欄位（欄名打錯）時：
+
+```bash
+sed '1s/UDI,/ID,/' data/raw/ai4i2020.csv > data/raw/ai4i2020_badheader.csv
+python -m etl.load data/raw/ai4i2020_badheader.csv; echo "exit code: $?"
+```
 
 ```
-ETL stopped: line 1: missing column(s): UDI
+run 5: failed | line 1: missing column(s): UDI (nothing was written)
+exit code: 1
+```
+
+查看每次執行的狀態：
+
+```bash
+docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -t -e "SELECT run_id, status, rows_read, rows_inserted, rows_updated, rows_unchanged, rows_rejected, error_message FROM etl_runs ORDER BY run_id;"'
+```
+
+```
++--------+---------+-----------+---------------+--------------+----------------+---------------+--------------------------------+
+| run_id | status  | rows_read | rows_inserted | rows_updated | rows_unchanged | rows_rejected | error_message                  |
++--------+---------+-----------+---------------+--------------+----------------+---------------+--------------------------------+
+|      1 | success |     10000 |         10000 |            0 |              0 |             0 | NULL                           |
+|      2 | skipped |         0 |             0 |            0 |              0 |             0 | NULL                           |
+|      3 | success |     10000 |             0 |            0 |          10000 |             0 | NULL                           |
+|      4 | success |     10001 |             0 |            0 |           9996 |             5 | NULL                           |
+|      5 | failed  |         0 |             0 |            0 |              0 |             0 | line 1: missing column(s): UDI |
++--------+---------+-----------+---------------+--------------+----------------+---------------+--------------------------------+
 ```
 
 ## 測試
