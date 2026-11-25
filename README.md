@@ -47,6 +47,14 @@ docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYS
 
 應看到 `etl_rejects`、`etl_runs`、`machines`、`sensor_readings` 四張表。
 
+> ⚠️ **已經建過資料庫的人**：`db/init/` 的建表 SQL 只在 volume 是空的時候執行。schema 有更新時（例如 ticket 04 在 `etl_runs` 新增了 `quality_report` 欄位），要重建 volume 才會生效：
+>
+> ```bash
+> docker compose down -v && docker compose up -d
+> ```
+>
+> `-v` 會**刪除所有資料**，之後要重跑 ETL（第 5 步）。測試資料庫則用 `python -m scripts.setup_test_db` 重建。
+
 ### 4. 安裝 Python 套件
 
 ```bash
@@ -75,7 +83,35 @@ python -m etl.load data/raw/ai4i2020.csv
 
 ```
 run 1: success | read 10000 | inserted 10000 | updated 0 | unchanged 0 | rejected 0
+quality report (warnings only: these rows were loaded unchanged)
+  failure_without_mode            9  udi 1438, 2750, 4045, 4685, 5537, ...
+  mode_without_failure           18  udi 1222, 1303, 1749, 2073, 2560, ...
+  product_id_type_mismatch        0
+  temp_diff_out_of_range          0
+failure rate by machine        udi<=5000  udi>5000       all
+  machine  1                       5.15%     1.78%     3.43%
+  machine  2                       4.68%     1.92%     3.26%
+  machine  3 (drift, ADR-003)      4.28%     5.32%     4.80%
+  machine  4                       4.70%     1.96%     3.28%
+  machine  5                       3.55%     2.00%     2.80%
+  machine  6                       5.09%     1.18%     3.13%
+  machine  7                       4.13%     1.87%     3.01%
+  machine  8                       4.95%     2.12%     3.59%
+  machine  9                       5.66%     0.99%     3.34%
+  machine 10                       4.83%     1.76%     3.30%
+  total                            4.70%     2.08%     3.39%
+quality report file: reports/quality/run_1.json
 ```
+
+第一行是執行摘要，下面是**品質報告摘要**（每次成功執行都會印；下面其他範例只列第一行）：
+
+- **警告**：照常寫入、不退回，只是列出來讓人知道。每類附筆數與前 5 個範例 UDI（JSON 檔裡有前 10 個）。規則與依據見 [`docs/schema.md` 第 8 節「警告級規則」](docs/schema.md#警告級規則品質報告)。
+  - `failure_without_mode`：標了故障，但五種故障模式都是 0（AI4I 已知約 9 筆）。
+  - `mode_without_failure`：有故障模式（實際全是 RNF 隨機故障），但沒標故障。
+  - `product_id_type_mismatch`：Product ID 開頭字母跟 Type 不同。
+  - `temp_diff_out_of_range`：製程溫度 − 環境溫度不在 7.0～13.0 K。
+- **各機台故障率**：前段（UDI ≤ 5000）／後段（UDI > 5000）／全期。3 號機後段 5.32%，其他機台 0.99%～2.12%，這是**刻意模擬的情境**（見下方「關於模擬欄位」）。
+- 完整報告存成 `reports/quality/run_<run_id>.json`（`reports/` 不進 git），同一份內容也寫進資料庫 `etl_runs.quality_report`。可以用 `--report-dir 其他資料夾` 改存放位置。範例：[`docs/sample-quality-report.json`](docs/sample-quality-report.json)。
 
 同一份檔案再跑一次：檔案內容（SHA-256）跟上一次成功的執行相同，ETL **一列都不讀**，直接記為 `skipped`（增量）：
 
@@ -158,6 +194,24 @@ run 5: failed | line 1: missing column(s): UDI (nothing was written)
 exit code: 1
 ```
 
+用 SQL 查每次執行的品質報告（只有 `success` 有報告，`skipped`、`failed` 是 `NULL`）：
+
+```bash
+docker compose exec mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -t -e "SELECT run_id, status, JSON_EXTRACT(quality_report, \"\$.warnings.failure_without_mode.count\") AS no_mode, JSON_EXTRACT(quality_report, \"\$.warnings.mode_without_failure.by_mode.rnf\") AS rnf_only FROM etl_runs ORDER BY run_id;"'
+```
+
+```
++--------+---------+---------+----------+
+| run_id | status  | no_mode | rnf_only |
++--------+---------+---------+----------+
+|      1 | success | 9       | 18       |
+|      2 | skipped | NULL    | NULL     |
+|      3 | success | 9       | 18       |
+|      4 | success | 9       | 18       |
+|      5 | failed  | NULL    | NULL     |
++--------+---------+---------+----------+
+```
+
 查看每次執行的狀態：
 
 ```bash
@@ -209,7 +263,8 @@ pytest
 |---|---|
 | [`docs/ai4i-data-guide.html`](docs/ai4i-data-guide.html) | 資料集說明：欄位意義、故障模式、衍生特徵 |
 | [`docs/data-sources.md`](docs/data-sources.md) | 資料來源與授權 |
-| [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入 |
+| [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則 |
+| [`docs/sample-quality-report.json`](docs/sample-quality-report.json) | 真實檔第一次載入的完整品質報告（範例） |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 
 ## 資料來源與引用

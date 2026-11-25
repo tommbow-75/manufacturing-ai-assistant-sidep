@@ -1,6 +1,7 @@
 """Spec for the ETL entry point: give it a CSV path, get a run summary (D6, D7, D9, D11)."""
 
 import csv
+import json
 import os
 import re
 import time
@@ -26,6 +27,13 @@ ROWS = [
     ["4", "L47183", "L", "298.2", "308.6", "1433", "39.5", "7", "0", "0", "0", "0", "0", "0"],
     ["78", "L47257", "L", "298.8", "308.9", "1455", "41.3", "208", "1", "1", "0", "0", "0", "0"],
 ]
+
+
+@pytest.fixture(autouse=True)
+def work_in_tmp_path(tmp_path, monkeypatch):
+    """Run every test from tmp_path, so the default report folder (reports/quality,
+    relative to where the ETL runs) is created there and not in the project."""
+    monkeypatch.chdir(tmp_path)
 
 
 @pytest.fixture
@@ -394,8 +402,8 @@ def test_cli_summary_line_shows_the_rejected_count(db, cli_on_test_db, tmp_path,
 
     assert exit_code == 0
     assert re.fullmatch(
-        r"run \d+: success \| read 10 \| inserted 5 \| updated 0 \| unchanged 0 \| rejected 5\n",
-        capsys.readouterr().out,
+        r"run \d+: success \| read 10 \| inserted 5 \| updated 0 \| unchanged 0 \| rejected 5",
+        capsys.readouterr().out.splitlines()[0],
     )
 
 
@@ -422,8 +430,8 @@ def test_cli_force_reloads_the_file(db, cli_on_test_db, tmp_path, capsys):
 
     assert exit_code == 0
     assert re.fullmatch(
-        r"run \d+: success \| read 5 \| inserted 0 \| updated 0 \| unchanged 5 \| rejected 0\n",
-        capsys.readouterr().out,
+        r"run \d+: success \| read 5 \| inserted 0 \| updated 0 \| unchanged 5 \| rejected 0",
+        capsys.readouterr().out.splitlines()[0],
     )
 
 
@@ -437,3 +445,163 @@ def test_cli_reports_a_failed_run_and_exits_non_zero(db, cli_on_test_db, tmp_pat
     assert exit_code == 1
     out = capsys.readouterr().out
     assert re.fullmatch(r"run \d+: failed \| line 1: missing column\(s\): UDI \(nothing was written\)\n", out)
+
+
+# --- quality report (D7, D10): one dict in etl_runs, in a JSON file and on the summary ---
+
+# Real AI4I rows that trip a warning, plus made-up ones for the rules the real file
+# never trips (D18: udi 1438 and 1222 are two of the real label-noise rows).
+QUALITY_ROWS = [
+    ["1", "M14860", "M", "298.1", "308.6", "1551", "42.8", "0", "0", "0", "0", "0", "0", "0"],          # 2 clean
+    ["1222", "M16081", "M", "297.0", "308.3", "1399", "46.4", "132", "0", "0", "0", "0", "0", "1"],     # 3 ② RNF
+    ["1438", "H30851", "H", "298.8", "309.9", "1439", "45.2", "40", "1", "0", "0", "0", "0", "0"],      # 4 ①
+    ["3", "L47182", "L", "298.1", "308.5", "1498", "abc", "5", "0", "0", "0", "0", "0", "0"],           # 5 reject
+    ["5001", "L52180", "H", "300.0", "306.9", "1500", "40.0", "10", "0", "0", "0", "0", "0", "0"],      # 6 ③ and ④
+    ["5002", "M19861", "M", "300.0", "313.0", "1500", "40.0", "12", "1", "1", "0", "0", "0", "0"],      # 7 13.0 K: ok
+]
+
+
+def stored_report(conn, run_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT quality_report FROM etl_runs WHERE run_id = %s", (run_id,))
+        (text,) = cur.fetchone()
+    return None if text is None else json.loads(text)
+
+
+def test_a_successful_run_keeps_one_report_in_the_database_the_file_and_the_summary(db, tmp_path):
+    path = write_csv(tmp_path / "quality.csv", QUALITY_ROWS)
+
+    summary = load_file(path, connect_test)
+
+    report = summary.quality_report
+    # Default folder: reports/quality under the folder the ETL runs from.
+    assert summary.report_path.resolve() == (tmp_path / "reports" / "quality" / f"run_{summary.run_id}.json").resolve()
+    assert json.loads(summary.report_path.read_text(encoding="utf-8")) == report
+    assert stored_report(db, summary.run_id) == report
+    counts = {rule: (w["count"], w["sample_udis"]) for rule, w in report["warnings"].items()}
+    assert counts == {
+        "failure_without_mode": (1, [1438]),
+        "mode_without_failure": (1, [1222]),
+        "product_id_type_mismatch": (1, [5001]),
+        "temp_diff_out_of_range": (1, [5001]),
+    }
+    with db.cursor() as cur:
+        cur.execute("SELECT file_sha256 FROM etl_runs WHERE run_id = %s", (summary.run_id,))
+        (sha,) = cur.fetchone()
+    assert report["run"] | {"generated_at": None} == {
+        "run_id": summary.run_id, "source_file": str(path), "file_sha256": sha, "generated_at": None,
+        "rows_read": 6, "rows_rejected": 1, "rows_passed": 5,
+    }
+
+
+def test_rows_with_warnings_are_loaded_unchanged(db, tmp_path):
+    summary = load_file(write_csv(tmp_path / "quality.csv", QUALITY_ROWS), connect_test)
+
+    assert (summary.rows_inserted, summary.rows_rejected) == (5, 1)   # only the "abc" row is rejected
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT udi, product_id, quality_type, process_temp_k - air_temp_k, machine_failure, rnf "
+            "FROM sensor_readings WHERE udi IN (1222, 1438, 5001) ORDER BY udi"
+        )
+        rows = [(udi, pid, qt, str(diff), mf, rnf) for udi, pid, qt, diff, mf, rnf in cur.fetchall()]
+    assert rows == [
+        (1222, "M16081", "M", "11.3", 0, 1),   # RNF stays 1, machine_failure stays 0
+        (1438, "H30851", "H", "11.1", 1, 0),   # failure without a mode stays a failure
+        (5001, "L52180", "H", "6.9", 0, 0),    # letter and Type left as they were
+    ]
+
+
+def test_report_failure_rates_match_the_loaded_table(db, tmp_path):
+    summary = load_file(write_csv(tmp_path / "quality.csv", QUALITY_ROWS), connect_test)
+
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT machine_id, COUNT(*), SUM(machine_failure), "
+            "SUM(udi <= 5000), SUM(machine_failure AND udi <= 5000) "
+            "FROM sensor_readings GROUP BY machine_id ORDER BY machine_id"
+        )
+        from_table = [tuple(int(v) for v in row) for row in cur.fetchall()]
+    rates = summary.quality_report["failure_rate_by_machine"]
+    from_report = [
+        (m["machine_id"], m["all"]["rows"], m["all"]["failures"], m["first_half"]["rows"], m["first_half"]["failures"])
+        for m in rates["machines"]
+    ]
+    assert from_report == from_table
+    assert rates["total"]["all"] == {"rows": 5, "failures": 2, "failure_rate": 0.4}
+
+
+def test_a_skipped_run_has_no_report(db, tmp_path):
+    path = write_csv(tmp_path / "ai4i.csv", ROWS)
+    load_file(path, connect_test)
+
+    skipped = load_file(path, connect_test)
+
+    assert skipped.status == "skipped"
+    assert (skipped.quality_report, skipped.report_path) == (None, None)
+    assert stored_report(db, skipped.run_id) is None
+    assert not (tmp_path / "reports" / "quality" / f"run_{skipped.run_id}.json").exists()
+
+
+def test_a_forced_reload_reports_on_every_row_again(db, tmp_path):
+    path = write_csv(tmp_path / "quality.csv", QUALITY_ROWS)
+    first = load_file(path, connect_test)
+
+    again = load_file(path, connect_test, force=True)
+
+    assert again.rows_unchanged == 5
+    assert again.quality_report["warnings"] == first.quality_report["warnings"]
+    assert again.quality_report["run"]["rows_passed"] == 5
+
+
+def test_a_failed_run_has_no_report(db, db_refuses_udi_6, tmp_path):
+    with pytest.raises(EtlRunFailed) as caught:
+        load_file(write_csv(tmp_path / "v2.csv", ROWS_FAILING_AT_UDI_6), connect_test)
+
+    assert stored_report(db, caught.value.run_id) is None
+    assert not (tmp_path / "reports").exists()
+
+
+def test_report_folder_can_be_chosen(db, tmp_path):
+    summary = load_file(write_csv(tmp_path / "ai4i.csv", ROWS), connect_test, report_dir=tmp_path / "elsewhere")
+
+    assert summary.report_path == tmp_path / "elsewhere" / f"run_{summary.run_id}.json"
+    assert summary.report_path.exists()
+
+
+def test_a_report_file_that_cannot_be_written_does_not_undo_the_run(db, tmp_path):
+    blocker = tmp_path / "not_a_folder"
+    blocker.write_text("a file where the report folder should be")
+
+    summary = load_file(write_csv(tmp_path / "ai4i.csv", ROWS), connect_test, report_dir=blocker)
+
+    # The data and the report were committed before the file was written: both stay.
+    assert summary.status == "success"
+    assert count_rows(db, "sensor_readings") == 5
+    assert stored_report(db, summary.run_id) == summary.quality_report
+    assert summary.report_path is None
+    assert "not_a_folder" in summary.report_file_error
+
+
+def test_cli_prints_the_quality_summary_from_the_report_file(db, cli_on_test_db, tmp_path, capsys):
+    exit_code = main([str(write_csv(tmp_path / "quality.csv", QUALITY_ROWS))])
+
+    assert exit_code == 0
+    lines = capsys.readouterr().out.splitlines()
+    run_id = re.match(r"run (\d+): success", lines[0]).group(1)
+    assert lines[-1] == f"quality report file: {os.path.join('reports', 'quality', f'run_{run_id}.json')}"
+    report = json.loads((tmp_path / "reports" / "quality" / f"run_{run_id}.json").read_text(encoding="utf-8"))
+    assert "  failure_without_mode            1  udi 1438" in lines
+    assert "  product_id_type_mismatch        1  udi 5001" in lines
+    # Every count printed is the count in the file.
+    printed = {line.split()[0]: int(line.split()[1]) for line in lines if line.split()[0] in report["warnings"]}
+    assert printed == {rule: w["count"] for rule, w in report["warnings"].items()}
+
+
+def test_cli_report_dir_option(db, cli_on_test_db, tmp_path, capsys):
+    exit_code = main([str(write_csv(tmp_path / "ai4i.csv", ROWS)), "--report-dir", str(tmp_path / "out")])
+
+    assert exit_code == 0
+    last = capsys.readouterr().out.splitlines()[-1]
+    path = last.removeprefix("quality report file: ")
+    assert os.path.dirname(path) == str(tmp_path / "out")
+    assert os.path.exists(path)

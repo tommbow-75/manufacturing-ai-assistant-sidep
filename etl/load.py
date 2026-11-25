@@ -1,9 +1,10 @@
 """ETL entry point: load an AI4I CSV into MySQL and return a run summary.
 
-    python -m etl.load data/raw/ai4i2020.csv [--force]
+    python -m etl.load data/raw/ai4i2020.csv [--force] [--report-dir DIR]
 
-The public interface is one call, load_file(path, connect, force=False) -> RunSummary,
-where `connect` opens a new database connection. Everything else stays behind it:
+The public interface is one call, load_file(path, connect, *, force=False,
+report_dir=...) -> RunSummary, where `connect` opens a new database connection.
+Everything else stays behind it:
 - Incremental skip (D6): a file identical to the one of the latest successful run is
   not read at all; the run is logged as 'skipped'.
 - Validation (D7): rows that break an error-level rule (etl/validate.py) go to
@@ -12,24 +13,34 @@ where `connect` opens a new database connection. Everything else stays behind it
   are committed together or not at all. The run log is written on a second,
   autocommit connection, so a failed run is still recorded ('failed' + error_message)
   after its data was rolled back; the error then surfaces as EtlRunFailed.
+- Quality report (D7, D10): every row that passed validation also goes through
+  etl/quality.py. The report is stored in etl_runs.quality_report in the same
+  transaction, returned on the summary, and saved as a JSON file after the commit.
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
+import json
+import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 from pymysql.connections import Connection
 
+from etl.quality import QualityReport, format_summary
 from etl.simulate import simulate_fields
 from etl.validate import CSV_COLUMNS, RowValidator
 
 # Everything written to sensor_readings and covered by row_hash (docs/schema.md section 5).
 DATA_COLUMNS = list(CSV_COLUMNS.values()) + ["machine_id", "reading_ts"]
 REASON_MAX_LENGTH = 255  # etl_rejects.reason VARCHAR(255)
+# Where the report file goes, relative to the folder the ETL runs from (the project root).
+DEFAULT_REPORT_DIR = Path("reports") / "quality"
 
 
 class EtlInputError(ValueError):
@@ -62,9 +73,19 @@ class RunSummary:
     rows_unchanged: int
     rows_rejected: int
     unchanged_since_run: int | None = None  # set when skipped: the run that loaded this same file
+    # Success only. The same dict is in etl_runs.quality_report and in the file at report_path.
+    quality_report: dict | None = None
+    report_path: Path | None = None        # None when skipped, or when the file could not be written
+    report_file_error: str | None = None   # why the file could not be written (the run still succeeded)
 
 
-def load_file(path: str | Path, connect: Callable[[], Connection], *, force: bool = False) -> RunSummary:
+def load_file(
+    path: str | Path,
+    connect: Callable[[], Connection],
+    *,
+    force: bool = False,
+    report_dir: str | Path = DEFAULT_REPORT_DIR,
+) -> RunSummary:
     """Load one AI4I CSV file and return what happened.
 
     `connect` opens a new connection to the target database (no arguments). load_file
@@ -74,6 +95,11 @@ def load_file(path: str | Path, connect: Callable[[], Connection], *, force: boo
     When the file's SHA-256 equals that of the latest successful run, nothing has
     changed since: no row is read and the run is recorded as 'skipped' (D6).
     force=True loads the file anyway.
+
+    A successful run also returns its quality report and saves it as
+    <report_dir>/run_<run_id>.json. The file is written after the commit: if that
+    fails, the run stays a success (the report is in etl_runs) and report_file_error
+    says why.
     """
     path = Path(path)
     file_sha256 = _file_sha256(path)
@@ -85,7 +111,7 @@ def load_file(path: str | Path, connect: Callable[[], Connection], *, force: boo
             return _record_skip(run_log, path, file_sha256, unchanged_since_run=last_success[0])
         run_id = _start_run(run_log, path, file_sha256)
         try:
-            return _load_in_one_transaction(connect, path, run_id)
+            summary = _load_in_one_transaction(connect, path, run_id, file_sha256)
         except Exception as exc:
             # The data transaction is already rolled back and its connection closed,
             # so it holds no lock on this etl_runs row any more (see _record_failure).
@@ -94,14 +120,39 @@ def load_file(path: str | Path, connect: Callable[[], Connection], *, force: boo
             raise EtlRunFailed(run_id, reason) from exc
     finally:
         run_log.close()
+    return _save_report_file(summary, Path(report_dir))
 
 
-def _load_in_one_transaction(connect: Callable[[], Connection], path: Path, run_id: int) -> RunSummary:
+def _save_report_file(summary: RunSummary, report_dir: Path) -> RunSummary:
+    """Write the committed report to <report_dir>/run_<run_id>.json.
+
+    Runs after the commit on purpose. The database is the record; the file is a copy
+    for reading. Failing the run because of the copy would mean undoing data that is
+    already committed, so a write error is reported on the summary instead. The file
+    is written under a temporary name and then renamed, so a half-written report
+    never sits under the final name.
+    """
+    target = report_dir / f"run_{summary.run_id}.json"
+    temporary = target.with_name(target.name + ".tmp")
+    try:
+        report_dir.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(summary.quality_report, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        return replace(summary, report_file_error=f"{type(exc).__name__}: {exc}")
+    return replace(summary, report_path=target)
+
+
+def _load_in_one_transaction(
+    connect: Callable[[], Connection], path: Path, run_id: int, file_sha256: str
+) -> RunSummary:
     """Write every row of the file and the run's 'success' mark as one transaction (D9).
 
     Either all of it is committed (sensor_readings, etl_rejects and the etl_runs row
-    turning 'success') or none of it: there is no moment where the data is in but the
-    run still reads 'running'. On any error the transaction is rolled back before the
+    turning 'success', with its quality report) or none of it: there is no moment
+    where the data is in but the run still reads 'running'. On any error the transaction is rolled back before the
     error leaves this function.
     """
     conn = connect()
@@ -110,6 +161,7 @@ def _load_in_one_transaction(connect: Callable[[], Connection], path: Path, run_
         counts = {"inserted": 0, "updated": 0, "unchanged": 0}
         rows_read = rows_rejected = 0
         validator = RowValidator()
+        quality = QualityReport()
         with conn.cursor() as cur:
             for line_no, raw_line, raw in _read_rows(path):
                 rows_read += 1
@@ -119,10 +171,16 @@ def _load_in_one_transaction(connect: Callable[[], Connection], path: Path, run_
                     cur.execute(_REJECT_SQL, (run_id, line_no, raw_line, _reason(result.errors)))
                     continue
                 record = _with_simulated_fields(result.values)
+                quality.add(record)  # only looks: warnings never stop or change a row (D7)
                 affected = cur.execute(_UPSERT_SQL, [record[c] for c in DATA_COLUMNS] + [_row_hash(record), run_id])
                 counts[_AFFECTED_ROWS_MEANING[affected]] += 1
+        report = quality.to_dict(
+            run_id=run_id, source_file=str(path), file_sha256=file_sha256,
+            rows_read=rows_read, rows_rejected=rows_rejected, generated_at=datetime.now().astimezone(),
+        )
         summary = RunSummary(
-            run_id, "success", rows_read, counts["inserted"], counts["updated"], counts["unchanged"], rows_rejected
+            run_id, "success", rows_read, counts["inserted"], counts["updated"], counts["unchanged"], rows_rejected,
+            quality_report=report,
         )
         _mark_success(conn, summary)
         conn.commit()
@@ -288,9 +346,13 @@ def _mark_success(conn, s: RunSummary) -> None:
         cur.execute(
             """UPDATE etl_runs
                SET status = 'success', finished_at = NOW(), rows_read = %s,
-                   rows_inserted = %s, rows_updated = %s, rows_unchanged = %s, rows_rejected = %s
+                   rows_inserted = %s, rows_updated = %s, rows_unchanged = %s, rows_rejected = %s,
+                   quality_report = %s
                WHERE run_id = %s""",
-            (s.rows_read, s.rows_inserted, s.rows_updated, s.rows_unchanged, s.rows_rejected, s.run_id),
+            (
+                s.rows_read, s.rows_inserted, s.rows_updated, s.rows_unchanged, s.rows_rejected,
+                json.dumps(s.quality_report), s.run_id,
+            ),
         )
 
 
@@ -322,11 +384,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Load an AI4I 2020 CSV into MySQL.")
     parser.add_argument("csv_path", type=Path, help="path to ai4i2020.csv")
     parser.add_argument("--force", action="store_true", help="load even if the file is unchanged since the last run")
+    parser.add_argument(
+        "--report-dir", type=Path, default=DEFAULT_REPORT_DIR,
+        help=f"folder for the quality report file run_<run_id>.json (default: {DEFAULT_REPORT_DIR})",
+    )
     args = parser.parse_args(argv)
 
     settings = load_mysql_settings()
     try:
-        s = load_file(args.csv_path, lambda: connect(settings), force=args.force)
+        s = load_file(args.csv_path, lambda: connect(settings), force=args.force, report_dir=args.report_dir)
     except EtlRunFailed as exc:
         print(f"run {exc.run_id}: failed | {exc.reason} (nothing was written)")
         return 1
@@ -337,6 +403,14 @@ def main(argv: list[str] | None = None) -> int:
         f"run {s.run_id}: {s.status} | read {s.rows_read} | inserted {s.rows_inserted} | "
         f"updated {s.rows_updated} | unchanged {s.rows_unchanged} | rejected {s.rows_rejected}"
     )
+    print(format_summary(s.quality_report))
+    if s.report_path is None:
+        print(
+            f"quality report file not written ({s.report_file_error}); the report is in "
+            f"etl_runs.quality_report of run {s.run_id}"
+        )
+    else:
+        print(f"quality report file: {s.report_path}")
     return 0
 
 

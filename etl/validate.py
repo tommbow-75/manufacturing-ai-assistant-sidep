@@ -7,7 +7,7 @@
 
 Error-level rules only (D7): a row that breaks one is rejected, never repaired.
 Warning-level checks (label consistency, Product ID letter vs Type, temperature
-difference) belong to the quality report (ticket 04) and do not reject a row.
+difference) belong to the quality report (etl/quality.py) and do not reject a row.
 Ranges and their basis: docs/schema.md section 8.
 """
 
