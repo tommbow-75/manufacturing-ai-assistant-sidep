@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.3.0-sop-template-checker
 **Blocked by:** 00 專案骨架、測試分層與 CI（done）
-**Status:** todo
+**Status:** doing
 **學習目標:** 為檢索而設計的文件結構：固定格式的 metadata 與章節，如何讓之後的切塊和過濾變簡單。
 
 **What to build:** 擁有者拿到 SOP 範本與 5 份 MVP SOP 骨架（DRL-001、EQP-001、EQP-002、EQP-003、QA-001），依自己的 PCB 製程經驗填入內容。執行格式檢查指令，就能知道每份文件是否合格：YAML 欄位（`doc_id`、`title`、`process`、`related_failures`、`version`）齊全、正文 7 個章節齊全、「異常處理」是「現象 → 可能原因 → 處置方式」的表格；不合格時指出是哪份文件、哪個欄位或章節。
