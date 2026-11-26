@@ -1,0 +1,6 @@
+# Prediction API (and the API image): everything in core.txt, plus the web server.
+-r core.txt
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+# api/schemas.py imports pydantic directly; pinned so the 422 messages stay the same everywhere.
+pydantic==2.13.5

@@ -1,0 +1,11 @@
+# Allowlist: the images get only the code and the requirements files they install.
+# Everything else stays out, in particular .env (secrets), data/raw (data), models/
+# (mounted at run time, never baked in), reports/, .venv and .git.
+*
+!requirements/
+!common/
+!etl/
+!ml/
+!api/
+**/__pycache__
+**/*.pyc

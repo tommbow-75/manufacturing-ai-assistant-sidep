@@ -4,7 +4,7 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M2 模型與服務**（模型選擇與成本法門檻）。
+> 開發中，目前進度：**M2 模型與服務**（預測 API 與容器化）。
 
 ## 環境需求
 
@@ -421,6 +421,203 @@ reading 3: probability 0.9998 -> alarm 1
 ```
 
 第 1 筆是 UDI 1 的讀值（正常）；第 2 筆是自己編的過負荷讀值（磨耗 216 分鐘 × 扭力 60.7）；第 3 筆是自己編的散熱不良讀值（溫差 8.3 K、轉速 1,360 rpm）。三筆都不是從測試集拿的。
+
+### 8. 預測 API
+
+把主力模型包成 HTTP 服務：送**原始讀值**（欄位名稱同 `sensor_readings`），回傳每一筆的故障機率、判定結果、模型版本與門檻。衍生特徵由模型 Pipeline 自己計算；API **不查資料庫**（D20），只讀 `models/current.json` 指向的模型。
+
+| 端點 | 說明 |
+|---|---|
+| `POST /predict` | 請求本文 `{"readings": [讀值, ...]}`，1～1,000 筆（`PREDICT_MAX_BATCH`）。單筆就是長度 1 的清單 |
+| `GET /health` | 有模型：200 與模型版本；沒有可用的模型：503 與原因 |
+| `GET /docs` | 自動產生的互動式文件（Swagger UI），可以直接在瀏覽器試打 |
+
+每筆讀值必須剛好是這 6 個欄位：
+
+| 欄位 | 型別 | 允許範圍（同 ETL，見 `docs/schema.md` 第 8 節） |
+|---|---|---|
+| `quality_type` | 字串 | `L`、`M`、`H`（大寫） |
+| `air_temp_k` | 數字 | 250.0～350.0 |
+| `process_temp_k` | 數字 | 250.0～400.0 |
+| `rotational_speed_rpm` | 整數 | 0～10,000 |
+| `torque_nm` | 數字 | 0.0～200.0 |
+| `tool_wear_min` | 整數 | 0～1,000 |
+
+- 多送欄位（例如 `machine_failure`，或把 `torque_nm` 拼成 `torque`）會被拒絕，不會默默忽略。
+- 數字要是 JSON 數字：`"42.8"`（字串）、`true` 會被拒絕；整數欄位不接受 `1551.5`。
+- 判定規則：`failure_probability >= threshold` 時 `failure_predicted` 為 `true`。門檻來自模型中繼資料（成本法 10:1，第 7 步），不是 0.5。機率**不四捨五入**，所以任何人都能自己驗算判定。
+
+#### 方法一：本機直接啟動
+
+需要先完成第 7 步（`models/current.json` 存在）。在專案根目錄、已啟用虛擬環境：
+
+```bash
+uvicorn api.main:app --port 8000
+```
+
+```
+INFO:     Started server process [4428]
+INFO:     Waiting for application startup.
+INFO:     model hgb-balanced-20261123-164819 loaded from models (threshold 0.2)
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+```
+
+開另一個終端機呼叫（下面的 curl 範例兩種啟動方式都適用）。按 `Ctrl+C` 停止。兩種方式都用 8000 埠，請擇一，不要同時開。
+
+#### 方法二：用 docker compose 啟動
+
+```bash
+docker compose --profile api up -d --build
+```
+
+第一次會建置映像（約 1 分鐘）。MySQL 照常啟動；API 容器不依賴 MySQL。確認兩個服務都是 `healthy`：
+
+```bash
+docker compose --profile api ps
+```
+
+```
+NAME            IMAGE       COMMAND                  SERVICE   CREATED              STATUS                        PORTS
+wt-07-api-1     wt-07-api   "uvicorn api.main:ap…"   api       About a minute ago   Up About a minute (healthy)   0.0.0.0:8000->8000/tcp
+wt-07-mysql-1   mysql:8.4   "docker-entrypoint.s…"   mysql     2 minutes ago        Up 2 minutes (healthy)        0.0.0.0:3306->3306/tcp, 33060/tcp
+```
+
+（名稱的前綴是專案資料夾名稱，上面是驗證用的資料夾 `wt-07`，你的會是 `manufacturing-ai-assistant-sidep`。）
+
+- 模型目錄 `./models` 以**唯讀**方式掛進容器（`/app/models`），模型不會打包進映像，也不進 git。重新執行 `python -m ml.select` 後，只要 `docker compose --profile api restart api` 就會換成新模型，不用重建映像。
+- 埠號用 `.env` 的 `API_PORT` 改（預設 8000）。
+- 停止：`docker compose --profile api down`（不加 `-v`，MySQL 資料保留）。
+
+#### 呼叫範例（實際回應）
+
+健康檢查：
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' http://127.0.0.1:8000/health
+```
+
+```
+{"status":"ok","model_loaded":true,"model_version":"hgb-balanced-20261123-164819","threshold":0.2,"reason":null}
+HTTP 200
+```
+
+單筆（UDI 1 的讀值）：
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d '{"readings": [{"quality_type": "M", "air_temp_k": 298.1, "process_temp_k": 308.6, "rotational_speed_rpm": 1551, "torque_nm": 42.8, "tool_wear_min": 0}]}'
+```
+
+```
+{"model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false}]}
+HTTP 200
+```
+
+批次（第 7 步的三筆：正常、自編的過負荷、自編的散熱不良），回應順序與請求相同：
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d '{"readings": [{"quality_type": "M", "air_temp_k": 298.1, "process_temp_k": 308.6, "rotational_speed_rpm": 1551, "torque_nm": 42.8, "tool_wear_min": 0}, {"quality_type": "L", "air_temp_k": 298.9, "process_temp_k": 309.1, "rotational_speed_rpm": 1282, "torque_nm": 60.7, "tool_wear_min": 216}, {"quality_type": "L", "air_temp_k": 302.5, "process_temp_k": 310.8, "rotational_speed_rpm": 1360, "torque_nm": 48.0, "tool_wear_min": 120}]}'
+```
+
+```
+{"model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false},{"failure_probability":0.9999696161412456,"failure_predicted":true},{"failure_probability":0.9997506483517528,"failure_predicted":true}]}
+HTTP 200
+```
+
+在你的機器上，`model_version` 是你自己執行 `python -m ml.select` 時的版本名稱；同一份資料、同一組套件版本，機率應相同（最多差在很後面的小數位），判定相同。
+
+格式錯誤：回 **422**，`loc` 指出是第幾筆（從 0 算）、哪個欄位，同一次列出所有錯誤：
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d '{"readings": [{"quality_type": "M", "air_temp_k": 298.1, "process_temp_k": 308.6, "rotational_speed_rpm": 1551, "torque_nm": 42.8, "tool_wear_min": 0}, {"quality_type": "X", "air_temp_k": 298.1, "process_temp_k": 308.6, "rotational_speed_rpm": 1551, "torque_nm": 999, "tool_wear_min": 0}]}'
+```
+
+```
+{"detail":[{"type":"literal_error","loc":["body","readings",1,"quality_type"],"msg":"Input should be 'L', 'M' or 'H'","input":"X","ctx":{"expected":"'L', 'M' or 'H'"}},{"type":"less_than_equal","loc":["body","readings",1,"torque_nm"],"msg":"Input should be less than or equal to 200","input":999,"ctx":{"le":200.0}}]}
+HTTP 422
+```
+
+超過批次上限（1,001 筆）：同樣回 **422**，說明上限與實際筆數（不會把整批讀值原樣回傳）：
+
+```bash
+python3 -c "import json; r = dict(quality_type='M', air_temp_k=298.1, process_temp_k=308.6, rotational_speed_rpm=1551, torque_nm=42.8, tool_wear_min=0); print(json.dumps({'readings': [r] * 1001}))" | curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d @-
+```
+
+```
+{"detail":[{"type":"too_long","loc":["body","readings"],"msg":"List should have at most 1000 items after validation, not 1001","ctx":{"field_type":"List","max_length":1000,"actual_length":1001}}]}
+HTTP 422
+```
+
+#### 沒有模型時
+
+服務照常啟動，不會崩潰；`/health` 與 `/predict` 都回 **503** 並說明原因。之後只要模型出現（執行 `python -m ml.select`），下一個請求就會自動載入，不用重啟。用一個不存在的模型目錄、另開 8001 埠示範：
+
+```bash
+docker compose --profile api run -d --rm --name api-no-model -p 8001:8000 -e MODEL_DIR=no-model api
+```
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' http://127.0.0.1:8001/health
+```
+
+```
+{"status":"unavailable","model_loaded":false,"model_version":null,"threshold":null,"reason":"no-model/current.json not found; select a model with python -m ml.select"}
+HTTP 503
+```
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8001/predict -H 'Content-Type: application/json' -d '{"readings": [{"quality_type": "M", "air_temp_k": 298.1, "process_temp_k": 308.6, "rotational_speed_rpm": 1551, "torque_nm": 42.8, "tool_wear_min": 0}]}'
+```
+
+```
+{"detail":"model not available: no-model/current.json not found; select a model with python -m ml.select"}
+HTTP 503
+```
+
+```bash
+docker stop api-no-model
+```
+
+- 容器的健康檢查打 `/health`，沒有模型時 `docker ps` 先顯示 `health: starting`，約 1.5 分鐘後變成 `unhealthy`（雲端實測 91 秒）。
+- 其他會回 503 的情況（原因都寫在回應裡）：`current.json` 指到的檔案不存在或壞掉、中繼資料沒有門檻、模型是用**不同版本的 scikit-learn** 存的（ADR-008，換套件版本後要重新 `python -m ml.select`）、模型需要的輸入欄位跟 API 不同。
+- 本機方法一也一樣：`MODEL_DIR=no-model uvicorn api.main:app --port 8001`。
+
+### 9. 用容器執行 ETL 與訓練（選用）
+
+不想在本機裝 Python 套件時，ETL、`ml.train`、`ml.select` 都可以在容器裡跑（D12）。容器透過 compose 網路連 MySQL：位址是服務名稱 `mysql`、埠 3306（compose 會覆寫 `.env` 裡給本機用的 `127.0.0.1` 與 `MYSQL_PORT`），帳密從 `.env` 帶入，**不帶 root 密碼**。`data/raw` 唯讀掛載，`models/`、`reports/` 可寫。
+
+第一次先建立要寫入的資料夾（不然 Docker 會用 root 建立，容器內的使用者寫不進去）：
+
+```bash
+mkdir -p models reports
+```
+
+執行 ETL（預設指令就是 `python -m etl.load data/raw/ai4i2020.csv`，執行完容器自動刪除）：
+
+```bash
+docker compose --profile etl run --rm etl
+```
+
+資料庫是空的時候，輸出與第 5 步相同（`run 1: success | read 10000 | inserted 10000 | ...`，接著是品質報告）。資料已經載入過時：
+
+```
+run 2: skipped | file unchanged since run 1 (use --force to reload)
+```
+
+（run 編號依你的 `etl_runs` 而定。）其他指令接在服務名稱後面：
+
+```bash
+docker compose --profile etl run --rm etl python -m etl.load data/raw/ai4i2020.csv --force
+```
+
+```bash
+docker compose --profile etl run --rm etl python -m ml.select
+```
+
+`ml.select` 在容器裡跑出的數字與第 7 步相同（PR-AUC 0.8932、門檻 0.20），新模型寫進主機的 `models/`；之後 `docker compose --profile api restart api` 讓 API 換用新模型。
+
+- 映像以非 root 使用者（uid 1000）執行。若你的 WSL 使用者 uid 不是 1000（`id -u` 查詢），在 `run` 後面加 `--user "$(id -u):$(id -g)"`。
+- 映像只有程式碼與套件；資料、模型、`.env` 都不會被打包（`.dockerignore` 用白名單）。
 
 ## 測試
 
