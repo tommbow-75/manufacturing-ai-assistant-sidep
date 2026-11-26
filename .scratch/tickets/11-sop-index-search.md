@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.3.1-sop-index-search
 **Blocked by:** 10 SOP 範本、MVP 文件與格式檢查器
-**Status:** todo
+**Status:** doing
 **學習目標:** embedding、餘弦相似度與切塊策略的取捨。
 
 **What to build:** 用 `docker compose` 啟動 Qdrant 與 Ollama 後，擁有者執行索引指令：SOP 依 `##` 標題切塊，超過約 500 字再細切、相鄰段落重疊約 80 字、每段開頭補上「文件名稱 > 章節名稱」，轉成向量後存進 Qdrant；重跑索引不會產生重複段落。檢索指令輸入中文問題，回傳最相關的段落、`doc_id`、章節路徑與相似度分數。檢索對外只有「問題＋可選過濾條件 → 排序後的段落」一個介面，切塊、embedding 供應方、向量庫都藏在後面。
