@@ -1,6 +1,6 @@
 # 資料表設計（Schema）
 
-> 狀態：**已確認（2026-11-18）**。建表語法：`db/init/01_schema.sql`，MySQL 容器第一次啟動時自動執行。
+> 狀態：**已確認（2026-11-18）**；2026-11-25 新增 `prediction_logs`（ticket 08）。建表語法：`db/init/01_schema.sql`、`db/init/02_prediction_logs.sql`，MySQL 容器第一次啟動時依檔名順序自動執行；已經有資料的資料庫怎麼加新表見第 7 節。
 > 欄位的物理意義請見 `docs/ai4i-data-guide.html`。
 
 ## 1. 設計決策摘要
@@ -13,6 +13,7 @@
 | 數值型別 | 溫度、扭力用 `DECIMAL(5,1)` | 精確小數，避免 FLOAT 的 0.1 誤差影響 hash 與比對 |
 | 機台編號 | `machine_id` 用整數 1–10 | 「3 號機」直接對應 `machine_id = 3`；避免與 Product ID 的 `M` 開頭混淆 |
 | 模擬欄位 | `machine_id`、`reading_ts`，`machines` 整張表 | AI4I 沒有這些資訊；規則固定、可重現，並在欄位 COMMENT 標註 `SIMULATED` |
+| 預測紀錄 | `prediction_logs` 一筆讀值一列，輸入拆成各自欄位 | 漂移偵測（`/metrics`）、儀表板（09）、`query_sql`（13）都直接用 SQL 讀；見第 3 節 |
 
 ## 2. ER 圖
 
@@ -72,7 +73,25 @@ erDiagram
         VARCHAR reason
         DATETIME created_at
     }
+    prediction_logs {
+        BIGINT log_id PK
+        CHAR request_id "UUID of one POST /predict"
+        SMALLINT item_index "position in that request"
+        DATETIME predicted_at "ms precision"
+        VARCHAR model_version
+        ENUM quality_type "L / M / H"
+        DOUBLE air_temp_k
+        DOUBLE process_temp_k
+        SMALLINT rotational_speed_rpm
+        DOUBLE torque_nm
+        SMALLINT tool_wear_min
+        DOUBLE failure_probability
+        DOUBLE threshold
+        BOOLEAN failure_predicted
+    }
 ```
+
+`prediction_logs` 刻意**沒有外鍵**：API 收的是現場送來的讀值（D20），不一定對應到 `sensor_readings` 的任何一筆，也沒有機台編號；預測紀錄也不能因為別的表出問題而寫不進去。
 
 ## 3. 各資料表
 
@@ -139,6 +158,41 @@ erDiagram
 - `line_no`：該筆在 CSV 的行號（標頭＝第 1 行，空白行也算行數），跟編輯器顯示的一致。
 - `raw_line`：檔案中原本的那一行文字（去掉換行符號），不是清洗後的值。
 - `reason`：所有錯誤原因，以 `; ` 串接；超過 255 字元時截斷並以 `...` 結尾（完整內容仍可由 `raw_line` 重新檢查）。
+
+### `prediction_logs`（預測紀錄，D21、ticket 08）
+`POST /predict` 每回答一筆讀值就寫一列，`GET /metrics` 用它算漂移（PSI），儀表板（09）畫圖、`query_sql`（13，白名單內）讓 LLM 查詢。
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `log_id` | BIGINT UNSIGNED, **PK**, AUTO_INCREMENT | 寫入順序；`/metrics` 取「最近 N 筆」就是依它由大到小 |
+| `request_id` | CHAR(36) | 該次 `POST /predict` 的 UUID（v4），同一批讀值共用；回應本文也有這個值 |
+| `item_index` | SMALLINT UNSIGNED | 這筆讀值在該次請求中的位置（從 0 算），跟回應 `predictions` 的順序相同 |
+| `predicted_at` | DATETIME(3) | 寫入時間（毫秒），MySQL 伺服器時鐘（compose 設 `Asia/Taipei`，同 `etl_runs`） |
+| `model_version` | VARCHAR(64) | 算出這筆機率的模型版本 |
+| `quality_type` … `tool_wear_min` | 同 API 的 6 個原始欄位 | 模型**實際收到**的讀值；溫度、扭力用 `DOUBLE`（見下） |
+| `failure_probability` | DOUBLE | 回傳給呼叫端的機率，不四捨五入 |
+| `threshold` | DOUBLE | 當時模型的成本法門檻 |
+| `failure_predicted` | BOOLEAN | `failure_probability >= threshold` |
+
+索引：
+- `UNIQUE (request_id, item_index)`：同一批的同一個位置只會有一列，也讓「這一批的第幾筆」可以直接查。
+- `(model_version, log_id)`：`/metrics` 的查詢「這個版本最近 500 筆」走這個索引，不用掃全表。
+- `(predicted_at)`：儀表板與 LLM 最常問「某段時間」的預測。
+
+設計取捨：
+- **輸入拆成各自欄位，不存 JSON**：D20 把輸入固定為 6 個原始欄位，欄位型別由資料庫把關；`AVG(air_temp_k)`、`WHERE tool_wear_min > 200` 這種查詢，LLM（`query_sql`）和儀表板都寫得出來、寫得對，`JSON_EXTRACT` 容易寫錯也用不到索引。代價是輸入欄位改變時要 `ALTER TABLE`（新增可為 NULL 的欄位）；JSON 欄位可以不改表，但 schema 就變成「靠約定」。
+- **只存原始讀值，不存衍生特徵**：溫差、功率、磨耗 × 扭力由 `/metrics` 用模型 Pipeline 自己的特徵步驟重算，跟訓練時的算法是同一份（training-serving skew 的防線，見 interview-notes M2-3）。
+- **溫度、扭力用 `DOUBLE` 而不是 `DECIMAL(5,1)`**：API 接受超過 1 位小數的讀值（`sensor_readings` 用 DECIMAL 是為了雜湊與比對，這裡沒有這個需求）；存成 DECIMAL(5,1) 會默默四捨五入，紀錄就不再是「模型看到的值」。
+- **記 `request_id`**：同一批讀值可以串起來（例如儀表板一次送 10 台機台），呼叫端也能用回應裡的 `request_id` 回頭查紀錄。用 UUID 而不是自動編號，因為它在 API 回應時就要產生，不能等資料庫。
+- **寫入方式（D21：寫入失敗不影響預測）**：API 在回應送出**之後**才寫（FastAPI `BackgroundTasks`），每次開一條短連線（連線逾時 2 秒、讀寫逾時 5 秒），整批讀值用一個交易寫入。資料庫掛掉時只記一行警告 `prediction log not written (...)`，回應不受影響；那一批紀錄就遺失了（不重試、不排隊），所以 `prediction_logs` 是「盡力而為」的監控資料，不是帳務紀錄。
+
+查詢範例（每一批的筆數、平均溫度與磨耗、警報數）：
+```sql
+SELECT request_id, COUNT(*) AS readings, ROUND(AVG(air_temp_k), 1) AS avg_air_temp_k,
+       ROUND(AVG(tool_wear_min)) AS avg_tool_wear_min, SUM(failure_predicted) AS alarms,
+       MIN(predicted_at) AS predicted_at
+FROM prediction_logs GROUP BY request_id ORDER BY MIN(log_id);
+```
 
 ## 4. 模擬欄位規則（可重現）
 
@@ -217,15 +271,25 @@ reading_ts = 2026-10-01 00:00:00 + (udi − 1) 分鐘
 
 這些是**最後一道防線**；正常情況下 ETL 會先驗證（第 8 節），不合格的資料進 `etl_rejects`，不會送到資料庫才報錯。
 
-## 7. 重設資料庫
+## 7. 重設資料庫與新增資料表
 
-`db/init/` 的腳本**只在資料庫 volume 是空的時候**執行。修改 schema 後要重建：
+`db/init/` 的腳本**只在資料庫 volume 是空的時候**執行，依檔名順序（`01_schema.sql` → `02_prediction_logs.sql`）。修改既有資料表後要重建：
 
 ```bash
 docker compose down -v && docker compose up -d
 ```
 
 `-v` 會刪除所有資料，之後需重跑 ETL。
+
+**只新增資料表時不用清資料**：新表放在新的檔案（例如 `02_prediction_logs.sql`），用 `CREATE TABLE IF NOT EXISTS`。已經有資料的資料庫，用應用程式帳號手動套用一次（`etl_user` 在 compose 建立時就有 `factory` 的全部權限，包含建表，不需要 root）：
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < db/init/02_prediction_logs.sql
+```
+
+重複執行不會出錯也不會改動任何東西（表已存在時只產生一個 note）。空的 volume 則由容器自動執行，兩條路得到同一個 schema。測試資料庫用 `python -m scripts.setup_test_db` 重建，它同樣依檔名順序載入 `db/init/*.sql` 全部檔案。
+
+這跟 D10（`etl_runs` 加 `quality_report` 欄位，當時資料庫是空的，直接改 `01_schema.sql`）的差別：那時沒有資料要保護；現在擁有者的正式庫已經有資料，所以「新表放新檔、可重複執行」，不要求 `down -v`。
 
 ## 8. 驗證規則
 

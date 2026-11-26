@@ -95,3 +95,46 @@ def test_api_batch_limit_must_be_a_positive_integer(bad):
 
     with pytest.raises(ValueError, match="PREDICT_MAX_BATCH"):
         load_api_settings({"PREDICT_MAX_BATCH": bad})
+
+
+# --- prediction log and drift settings (ticket 08) -----------------------------------
+
+
+def test_api_settings_log_predictions_to_the_application_database_when_it_is_configured():
+    from common.config import load_api_settings
+
+    s = load_api_settings(FULL_ENV)
+    assert s.prediction_log_db == load_mysql_settings(FULL_ENV)
+
+
+def test_without_database_settings_the_api_still_loads_and_does_not_log():
+    from common.config import load_api_settings
+
+    assert load_api_settings({"MYSQL_HOST": "127.0.0.1"}).prediction_log_db is None
+
+
+def test_drift_window_defaults_to_500_predictions_and_needs_200():
+    from common.config import load_api_settings
+
+    s = load_api_settings({})
+    assert (s.drift_window, s.drift_min_samples) == (500, 200)
+
+
+def test_drift_window_and_minimum_come_from_the_environment():
+    from common.config import load_api_settings
+
+    s = load_api_settings({"DRIFT_WINDOW": "1000", "DRIFT_MIN_SAMPLES": "300"})
+    assert (s.drift_window, s.drift_min_samples) == (1000, 300)
+
+
+@pytest.mark.parametrize("env, name", [
+    ({"DRIFT_WINDOW": "0"}, "DRIFT_WINDOW"),
+    ({"DRIFT_WINDOW": "many"}, "DRIFT_WINDOW"),
+    ({"DRIFT_MIN_SAMPLES": "-1"}, "DRIFT_MIN_SAMPLES"),
+    ({"DRIFT_WINDOW": "100", "DRIFT_MIN_SAMPLES": "200"}, "DRIFT_MIN_SAMPLES"),  # could never be reached
+])
+def test_bad_drift_settings_are_refused_with_the_variable_name(env, name):
+    from common.config import load_api_settings
+
+    with pytest.raises(ValueError, match=name):
+        load_api_settings(env)

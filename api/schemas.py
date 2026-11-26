@@ -61,6 +61,7 @@ class Prediction(BaseModel):
 
 
 class PredictResponse(BaseModel):
+    request_id: str = Field(description="UUID of this call; its readings are logged in prediction_logs under it")
     model_version: str
     threshold: float = Field(description="cost-based threshold from the model metadata (FN:FP = 10:1)")
     predictions: list[Prediction] = Field(description="one per reading, in request order")
@@ -72,3 +73,29 @@ class Health(BaseModel):
     model_version: str | None = None
     threshold: float | None = None
     reason: str | None = Field(default=None, description="why no model is loaded")
+
+
+class DriftItem(BaseModel):
+    name: str = Field(description="model feature (after the Pipeline's feature step) or failure_probability")
+    kind: Literal["feature", "prediction"]
+    psi: float | None = Field(description="Population Stability Index against the training baseline; "
+                                          "null when level is insufficient_data or no_baseline")
+    level: Literal["stable", "watch", "alert", "insufficient_data", "no_baseline"] = Field(
+        description="stable PSI < 0.1, watch 0.1-0.25, alert > 0.25")
+    samples: int = Field(description="logged readings compared")
+
+
+class DriftThresholds(BaseModel):
+    watch_from: float
+    alert_above: float
+
+
+class DriftMetrics(BaseModel):
+    model_version: str = Field(description="only predictions of this (the served) model version are compared")
+    window_size: int = Field(description="the latest N logged predictions are compared (DRIFT_WINDOW)")
+    min_samples: int = Field(description="fewer logged predictions than this: no PSI (DRIFT_MIN_SAMPLES)")
+    samples: int = Field(description="logged predictions found, at most window_size")
+    overall_level: Literal["stable", "watch", "alert", "insufficient_data", "no_baseline"] = Field(
+        description="the worst level among the items that have a PSI")
+    thresholds: DriftThresholds
+    items: list[DriftItem]

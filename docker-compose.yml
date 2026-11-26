@@ -30,7 +30,9 @@ services:
       retries: 20
       start_period: 20s
 
-  # Prediction API (D20). It never reads the database, so it does not wait for MySQL.
+  # Prediction API (D20, D21). It predicts without the database and only writes the
+  # prediction log there (best effort), so it does not wait for MySQL: with MySQL down,
+  # /predict still answers and /metrics answers 503.
   api:
     profiles: ["api"]
     build:
@@ -40,6 +42,14 @@ services:
     environment:
       MODEL_DIR: models  # inside the container: /app/models, the folder mounted below
       PREDICT_MAX_BATCH: ${PREDICT_MAX_BATCH:-1000}
+      DRIFT_WINDOW: ${DRIFT_WINDOW:-500}
+      DRIFT_MIN_SAMPLES: ${DRIFT_MIN_SAMPLES:-200}
+      # Prediction log (ticket 08), same account and database as the ETL.
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:

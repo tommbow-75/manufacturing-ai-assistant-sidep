@@ -53,6 +53,14 @@ def _mysql_unavailable_reason() -> str | None:
     return None
 
 
+@pytest.fixture(scope="session")
+def trained_small_model():
+    """The small logistic Pipeline of model_fixtures.py, trained once per test run."""
+    from model_fixtures import small_model
+
+    return small_model()
+
+
 @pytest.fixture
 def mysql_test_conn():
     """A connection to the test database (MYSQL_TEST_DATABASE), closed after the test."""

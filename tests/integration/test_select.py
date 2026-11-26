@@ -307,3 +307,25 @@ def test_prints_the_comparison_threshold_and_control_tables(selected, test_db, c
     assert "10:1" in out and "5:1" in out and "20:1" in out
     assert "SPC" in out and "N/A" in out and "precision >= 0.5" in out
     assert "sealed" in out
+
+
+def test_the_drift_metrics_read_the_baseline_ml_select_saved(selected, mysql_test_conn):
+    # The seam between ticket 06 and ticket 08: /metrics finds a baseline for every model
+    # feature and for the probability in the real metadata (no "no_baseline" item).
+    from fastapi.testclient import TestClient
+
+    from api.main import create_app
+    from common.config import ApiSettings
+
+    mysql_test_conn.autocommit(True)
+    with mysql_test_conn.cursor() as cur:
+        cur.execute("DELETE FROM prediction_logs")
+    settings = ApiSettings(model_dir=selected["models"], max_batch_size=10, drift_window=2, drift_min_samples=2,
+                           prediction_log_db=load_mysql_settings(test=True))
+    client = TestClient(create_app(settings))
+    client.post("/predict", json={"readings": [NORMAL_READING, FAILURE_READING]})
+
+    body = client.get("/metrics").json()
+
+    assert [item["name"] for item in body["items"]] == [*FEATURE_NAMES, "failure_probability"]
+    assert all(item["psi"] is not None and item["samples"] == 2 for item in body["items"])

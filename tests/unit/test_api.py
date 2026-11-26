@@ -233,3 +233,26 @@ def test_a_model_selected_after_start_up_is_served_without_a_restart(tmp_path, t
 
     assert response.status_code == 200 and response.json()["model_version"] == "later-1"
     assert health.json()["model_version"] == "later-1"
+
+
+# --- /metrics without a database (ticket 08) ------------------------------------------
+
+
+def test_without_a_database_metrics_is_a_503_that_says_why_and_predict_works(client):
+    metrics = client.get("/metrics")
+
+    assert metrics.status_code == 503
+    assert metrics.json()["detail"].startswith("prediction log not available: no database configured")
+    assert client.post("/predict", json={"readings": [NORMAL_READING]}).status_code == 200
+
+
+def test_without_a_model_metrics_is_a_503_naming_the_model(tmp_path):
+    from common.config import load_mysql_settings
+
+    settings = ApiSettings(model_dir=tmp_path / "no-models", max_batch_size=1000,
+                           prediction_log_db=load_mysql_settings({"MYSQL_HOST": "127.0.0.1", "MYSQL_USER": "u",
+                                                                  "MYSQL_PASSWORD": "p", "MYSQL_DATABASE": "d"}))
+    metrics = TestClient(create_app(settings)).get("/metrics")
+
+    assert metrics.status_code == 503
+    assert metrics.json()["detail"].startswith("model not available:")

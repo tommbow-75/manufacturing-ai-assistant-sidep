@@ -33,7 +33,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-第一次啟動會自動建立資料表（`db/init/01_schema.sql`）。確認狀態為 `healthy`：
+第一次啟動會自動建立資料表（`db/init/` 的 SQL 依檔名順序執行：`01_schema.sql`、`02_prediction_logs.sql`）。確認狀態為 `healthy`：
 
 ```bash
 docker compose ps
@@ -424,12 +424,13 @@ reading 3: probability 0.9998 -> alarm 1
 
 ### 8. 預測 API
 
-把主力模型包成 HTTP 服務：送**原始讀值**（欄位名稱同 `sensor_readings`），回傳每一筆的故障機率、判定結果、模型版本與門檻。衍生特徵由模型 Pipeline 自己計算；API **不查資料庫**（D20），只讀 `models/current.json` 指向的模型。
+把主力模型包成 HTTP 服務：送**原始讀值**（欄位名稱同 `sensor_readings`），回傳每一筆的故障機率、判定結果、模型版本與門檻。衍生特徵由模型 Pipeline 自己計算；API 預測時**不查資料庫**（D20），只讀 `models/current.json` 指向的模型。每次預測在回應送出後寫進 MySQL 的 `prediction_logs`，用來偵測漂移（第 9 步）；資料庫掛掉時預測照常回傳。
 
 | 端點 | 說明 |
 |---|---|
 | `POST /predict` | 請求本文 `{"readings": [讀值, ...]}`，1～1,000 筆（`PREDICT_MAX_BATCH`）。單筆就是長度 1 的清單 |
 | `GET /health` | 有模型：200 與模型版本；沒有可用的模型：503 與原因 |
+| `GET /metrics` | 漂移指標：最近 500 筆預測與訓練資料的 PSI（第 9 步） |
 | `GET /docs` | 自動產生的互動式文件（Swagger UI），可以直接在瀏覽器試打 |
 
 每筆讀值必須剛好是這 6 個欄位：
@@ -446,6 +447,7 @@ reading 3: probability 0.9998 -> alarm 1
 - 多送欄位（例如 `machine_failure`，或把 `torque_nm` 拼成 `torque`）會被拒絕，不會默默忽略。
 - 數字要是 JSON 數字：`"42.8"`（字串）、`true` 會被拒絕；整數欄位不接受 `1551.5`。
 - 判定規則：`failure_probability >= threshold` 時 `failure_predicted` 為 `true`。門檻來自模型中繼資料（成本法 10:1，第 7 步），不是 0.5。機率**不四捨五入**，所以任何人都能自己驗算判定。
+- 回應的 `request_id` 是這次呼叫的 UUID，每次都不同；這一批讀值在 `prediction_logs` 裡就記在這個 `request_id` 底下。
 
 #### 方法一：本機直接啟動
 
@@ -459,6 +461,7 @@ uvicorn api.main:app --port 8000
 INFO:     Started server process [4428]
 INFO:     Waiting for application startup.
 INFO:     model hgb-balanced-20261123-164819 loaded from models (threshold 0.2)
+INFO:     predictions are logged to 127.0.0.1:3306/factory prediction_logs
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 ```
@@ -471,7 +474,7 @@ INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
 docker compose --profile api up -d --build
 ```
 
-第一次會建置映像（約 1 分鐘）。MySQL 照常啟動；API 容器不依賴 MySQL。確認兩個服務都是 `healthy`：
+第一次會建置映像（約 1 分鐘）。MySQL 照常啟動；API 容器不依賴 MySQL（MySQL 沒起來 API 也能預測，只是不寫紀錄）。API 容器用 `.env` 的帳密、以服務名稱 `mysql` 連資料庫寫預測紀錄。確認兩個服務都是 `healthy`：
 
 ```bash
 docker compose --profile api ps
@@ -509,7 +512,7 @@ curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8000/predict -H 'Con
 ```
 
 ```
-{"model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false}]}
+{"request_id":"505edcd6-7f4b-47f7-a1ca-e4e12c74ccb0","model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false}]}
 HTTP 200
 ```
 
@@ -520,11 +523,11 @@ curl -s -w '\nHTTP %{http_code}\n' -X POST http://127.0.0.1:8000/predict -H 'Con
 ```
 
 ```
-{"model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false},{"failure_probability":0.9999696161412456,"failure_predicted":true},{"failure_probability":0.9997506483517528,"failure_predicted":true}]}
+{"request_id":"192ecef8-5d1e-46aa-803b-8ce2e2d1cc15","model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false},{"failure_probability":0.9999696161412456,"failure_predicted":true},{"failure_probability":0.9997506483517528,"failure_predicted":true}]}
 HTTP 200
 ```
 
-在你的機器上，`model_version` 是你自己執行 `python -m ml.select` 時的版本名稱；同一份資料、同一組套件版本，機率應相同（最多差在很後面的小數位），判定相同。
+在你的機器上，`model_version` 是你自己執行 `python -m ml.select` 時的版本名稱；同一份資料、同一組套件版本，機率應相同（最多差在很後面的小數位），判定相同。`request_id` 每次都不同。
 
 格式錯誤：回 **422**，`loc` 指出是第幾筆（從 0 算）、哪個欄位，同一次列出所有錯誤：
 
@@ -550,7 +553,7 @@ HTTP 422
 
 #### 沒有模型時
 
-服務照常啟動，不會崩潰；`/health` 與 `/predict` 都回 **503** 並說明原因。之後只要模型出現（執行 `python -m ml.select`），下一個請求就會自動載入，不用重啟。用一個不存在的模型目錄、另開 8001 埠示範：
+服務照常啟動，不會崩潰；`/health`、`/predict`、`/metrics` 都回 **503** 並說明原因。之後只要模型出現（執行 `python -m ml.select`），下一個請求就會自動載入，不用重啟。用一個不存在的模型目錄、另開 8001 埠示範：
 
 ```bash
 docker compose --profile api run -d --rm --name api-no-model -p 8001:8000 -e MODEL_DIR=no-model api
@@ -582,7 +585,198 @@ docker stop api-no-model
 - 其他會回 503 的情況（原因都寫在回應裡）：`current.json` 指到的檔案不存在或壞掉、中繼資料沒有門檻、模型是用**不同版本的 scikit-learn** 存的（ADR-008，換套件版本後要重新 `python -m ml.select`）、模型需要的輸入欄位跟 API 不同。
 - 本機方法一也一樣：`MODEL_DIR=no-model uvicorn api.main:app --port 8001`。
 
-### 9. 用容器執行 ETL 與訓練（選用）
+### 9. 預測紀錄與漂移偵測
+
+模型上線後，現場送進來的資料可能慢慢變了（環境溫度變高、刀具換得晚）。模型不會報錯，但它是用「舊世界」的資料學的。這一步讓 API 把每次預測記下來，並用 **PSI**（Population Stability Index）比較「最近的輸入」和「訓練資料」的分佈（D21）。
+
+- **預測紀錄**：每次 `POST /predict` 成功，每一筆讀值寫一列 `prediction_logs`（模型版本、6 個原始讀值、機率、門檻、判定、時間、`request_id`）。在回應送出**之後**才寫，不拖慢回應；資料庫掛掉時預測照常回傳，API 日誌多一行 `WARNING:  prediction log not written (...)`。欄位設計見 `docs/schema.md` 第 3 節。
+- **`GET /metrics`**：取目前模型版本最近 500 筆紀錄（`DRIFT_WINDOW`），用模型 Pipeline 的特徵步驟算出模型實際看到的 11 個特徵，加上預測機率，各自跟模型中繼資料裡的訓練分佈（開發集 10 分位切點）比 PSI。不到 200 筆（`DRIFT_MIN_SAMPLES`）回報 `insufficient_data`，不給不可靠的數字。資料庫連不上時 `/metrics` 回 503，`/predict` 不受影響。
+
+| PSI | 等級 | 意思 |
+|---|---|---|
+| < 0.1 | `stable`（穩定） | 分佈跟訓練時差不多 |
+| 0.1～0.25 | `watch`（注意） | 有明顯變化，值得看一下是哪個特徵、為什麼 |
+| > 0.25 | `alert`（警示） | 分佈已經跟訓練時很不一樣，模型的判斷可能不可靠，考慮查原因或重新訓練 |
+
+門檻是信用評分模型監控常用的經驗值，不是統計檢定；PSI 只看「每個特徵自己的分佈」，看不到「讀值和故障之間的關係」變了（概念漂移）。觀念與限制見 `docs/interview-notes.md` M2-4。
+
+#### 套用新的資料表（不清資料）
+
+`prediction_logs` 放在新檔 `db/init/02_prediction_logs.sql`（`CREATE TABLE IF NOT EXISTS`）。全新的資料庫會在第一次啟動時自動建立；**已經有資料的資料庫**，用應用程式帳號手動套用一次，原有資料不受影響（重複執行也沒關係）：
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < db/init/02_prediction_logs.sql
+```
+
+```
+mysql: [Warning] Using a password on the command line interface can be insecure.
+```
+
+（這行警告是 mysql 用戶端的固定提醒，沒有其他輸出就是成功。）測試資料庫也要重建一次，讓它有新表：`python -m scripts.setup_test_db`（輸出 `Test database `factory_test` is ready (schema: 01_schema.sql, 02_prediction_logs.sql).`）。
+
+如果 API 已經在跑，套用後不用重啟：每次寫入都開新連線，下一個請求就會寫進新表。
+
+#### `/metrics` 的回應
+
+剛啟動、還沒有紀錄時：
+
+```bash
+curl -s http://127.0.0.1:8000/metrics
+```
+
+```
+{"model_version":"hgb-balanced-20261123-164819","window_size":500,"min_samples":200,"samples":0,"overall_level":"insufficient_data","thresholds":{"watch_from":0.1,"alert_above":0.25},"items":[{"name":"air_temp_k","kind":"feature","psi":null,"level":"insufficient_data","samples":0}, ...（共 12 項）]}
+```
+
+| 欄位 | 說明 |
+|---|---|
+| `model_version` | 只比較這個版本（目前服務中的模型）的紀錄 |
+| `window_size`、`min_samples` | 取最近幾筆、至少要幾筆才算 PSI |
+| `samples` | 實際取到的筆數（最多 `window_size`） |
+| `overall_level` | 所有有算出 PSI 的項目中最嚴重的等級 |
+| `items` | 11 個特徵（`kind: feature`，名稱同模型的特徵）＋ `failure_probability`（`kind: prediction`），各自的 `psi`、`level`、`samples`。沒有 PSI 時 `psi` 是 `null`，`level` 說明原因：`insufficient_data`（筆數不足）或 `no_baseline`（舊模型的中繼資料沒有這一項的基準） |
+
+PSI **不四捨五入**（跟機率一樣，避免 0.0999 顯示成 0.1 卻標成 stable）。跑完下面的示範腳本之後（格式化顯示前幾項）：
+
+```bash
+curl -s http://127.0.0.1:8000/metrics | python3 -m json.tool | head -24
+```
+
+```
+{
+    "model_version": "hgb-balanced-20261123-164819",
+    "window_size": 500,
+    "min_samples": 200,
+    "samples": 500,
+    "overall_level": "alert",
+    "thresholds": {
+        "watch_from": 0.1,
+        "alert_above": 0.25
+    },
+    "items": [
+        {
+            "name": "air_temp_k",
+            "kind": "feature",
+            "psi": 5.83352473005225,
+            "level": "alert",
+            "samples": 500
+        },
+        {
+            "name": "process_temp_k",
+            "kind": "feature",
+            "psi": 7.933604093043286,
+            "level": "alert",
+            "samples": 500
+```
+
+#### 示範：PSI 從穩定變成警示
+
+需要 API 在跑（第 8 步任一方法）、正式庫有資料（第 5 步）。腳本在本機執行，用 `.env` 的帳密從 MySQL 讀樣本：
+
+```bash
+python -m scripts.drift_demo
+```
+
+它做兩件事：
+1. 從 `sensor_readings` 隨機取 500 筆**真實讀值**（`ORDER BY RAND(42)`，每次一樣）送 `/predict`，印出 `/metrics`：應該全部 `stable`。
+2. 另取 500 筆（種子 43），模擬工廠的變化：**環境溫度 +5 K**（製程溫度跟著 +5 K）、**刀具晚換、磨耗 +100 分鐘**，送 `/predict`，再印出 `/metrics`：被改的特徵變成 `alert`。
+
+每一步送的筆數＝API 的 `window_size`，所以第二次的 `/metrics` 看到的全是偏移後的資料。紀錄是回應後才寫入，腳本會用回應的 `request_id` 在 `prediction_logs` 確認整批寫進去了，才查 `/metrics`。實際輸出：
+
+```
+API http://127.0.0.1:8000  model hgb-balanced-20261123-164819  window: latest 500 predictions (PSI needs at least 200)
+
+[1/2] 500 real readings from sensor_readings (random sample, seed 42)
+POST /predict: 500 predictions, 16 alarms (threshold 0.2), request_id b31ad43c-48e4-4789-bff7-efe1e735def3
+GET /metrics: 500 logged predictions of hgb-balanced-20261123-164819
+  item                        PSI  level
+  air_temp_k               0.0145  stable 穩定
+  process_temp_k           0.0233  stable 穩定
+  rotational_speed_rpm     0.0196  stable 穩定
+  torque_nm                0.0102  stable 穩定
+  tool_wear_min            0.0421  stable 穩定
+  temp_diff_k              0.0180  stable 穩定
+  power_w                  0.0090  stable 穩定
+  strain_min_nm            0.0283  stable 穩定
+  quality_type_L           0.0003  stable 穩定
+  quality_type_M           0.0016  stable 穩定
+  quality_type_H           0.0013  stable 穩定
+  failure_probability      0.0698  stable 穩定
+  overall: stable 穩定
+
+[2/2] 500 more real readings (seed 43), shifted: air and process temperature +5 K, tool wear +100 min
+POST /predict: 500 predictions, 230 alarms (threshold 0.2), request_id 1d6aecc0-2212-48b5-a4af-36494c931b27
+GET /metrics: 500 logged predictions of hgb-balanced-20261123-164819
+  item                        PSI  level
+  air_temp_k               5.8335  alert 警示
+  process_temp_k           7.9336  alert 警示
+  rotational_speed_rpm     0.0137  stable 穩定
+  torque_nm                0.0151  stable 穩定
+  tool_wear_min            3.6055  alert 警示
+  temp_diff_k              0.0098  stable 穩定
+  power_w                  0.0329  stable 穩定
+  strain_min_nm            2.5447  alert 警示
+  quality_type_L           0.0001  stable 穩定
+  quality_type_M           0.0015  stable 穩定
+  quality_type_H           0.0047  stable 穩定
+  failure_probability      2.7582  alert 警示
+  overall: alert 警示
+```
+
+怎麼讀這個結果：
+- **被改的 3 個欄位**（兩個溫度、刀具磨耗）和用到磨耗的衍生特徵 `strain_min_nm`（磨耗 × 扭力）都是警示；轉速、扭力、功率、品質等級沒動，仍然穩定。
+- **溫差 `temp_diff_k` 穩定**：兩個溫度一起升 5 K，相減後不變。PSI 一次只看一個特徵，這正是它看得到「整體變熱」、看得到「溫差變了」，但要你自己對照兩者才知道發生了什麼。
+- **預測機率也是警示**：警報從 500 筆裡 16 次變成 230 次。輸入偏移已經實際改變了模型的輸出；這時要先查現場（感測器、換刀紀錄）再決定要不要重新訓練。
+- 第一步的機率 PSI（0.07）比特徵高：基準是開發集的 **out-of-fold** 機率（模擬「沒看過的新資料」），而示範用的讀值大多是模型**訓練時看過**的（開發集佔 80%），模型對看過的資料比較有把握，機率分佈稍微不同。換一組樣本（`--seed`）偶爾會到 0.1 出頭的 `watch`。真正上線的新資料沒有這個效應。
+- 選項：`--api http://127.0.0.1:8001`（API 位址）、`--seed`、`--air-temp-shift`、`--tool-wear-shift`。
+
+#### 用 SQL 查預測紀錄
+
+```bash
+docker compose exec mysql sh -c 'mysql -t -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SELECT request_id, COUNT(*) AS readings, ROUND(AVG(air_temp_k), 1) AS avg_air_temp_k, ROUND(AVG(tool_wear_min)) AS avg_tool_wear_min, SUM(failure_predicted) AS alarms, MIN(predicted_at) AS predicted_at FROM prediction_logs GROUP BY request_id ORDER BY MIN(log_id)"'
+```
+
+```
++--------------------------------------+----------+----------------+-------------------+--------+-------------------------+
+| request_id                           | readings | avg_air_temp_k | avg_tool_wear_min | alarms | predicted_at            |
++--------------------------------------+----------+----------------+-------------------+--------+-------------------------+
+| b31ad43c-48e4-4789-bff7-efe1e735def3 |      500 |          300.1 |               116 |     16 | 2026-11-25 22:29:29.016 |
+| 1d6aecc0-2212-48b5-a4af-36494c931b27 |      500 |            305 |               207 |    230 | 2026-11-25 22:29:29.269 |
++--------------------------------------+----------+----------------+-------------------+--------+-------------------------+
+```
+
+（上面另有一行 mysql 的密碼警告。你的 `request_id`、時間不同；如果之前用 curl 打過 `/predict`，那些請求也會列出來。）
+
+#### 資料庫停掉時
+
+```bash
+docker compose stop mysql
+curl -s -w '
+HTTP %{http_code}
+' -X POST http://127.0.0.1:8000/predict -H 'Content-Type: application/json' -d '{"readings": [{"quality_type": "M", "air_temp_k": 298.1, "process_temp_k": 308.6, "rotational_speed_rpm": 1551, "torque_nm": 42.8, "tool_wear_min": 0}]}'
+curl -s -w '
+HTTP %{http_code}
+' http://127.0.0.1:8000/metrics
+docker compose --profile api logs api | grep 'prediction log not written'
+```
+
+```
+{"request_id":"505edcd6-7f4b-47f7-a1ca-e4e12c74ccb0","model_version":"hgb-balanced-20261123-164819","threshold":0.2,"predictions":[{"failure_probability":0.00003185491677246895,"failure_predicted":false}]}
+HTTP 200
+{"detail":"prediction log not available: cannot read prediction_logs: OperationalError: (2003, \"Can't connect to MySQL server on 'mysql' ([Errno -2] Name or service not known)\")"}
+HTTP 503
+api-1  | WARNING:  prediction log not written (1 reading(s) of request 505edcd6-7f4b-47f7-a1ca-e4e12c74ccb0): OperationalError: (2003, "Can't connect to MySQL server on 'mysql' ([Errno -2] Name or service not known)")
+```
+
+預測照常回傳（`/health` 也仍是 200）；這一筆沒有被記錄。恢復：
+
+```bash
+docker compose start mysql
+```
+
+等 MySQL 變回 `healthy`（約 10 秒，`docker compose ps`），`/metrics` 就恢復 200，不用重啟 API。
+
+### 10. 用容器執行 ETL 與訓練（選用）
 
 不想在本機裝 Python 套件時，ETL、`ml.train`、`ml.select` 都可以在容器裡跑（D12）。容器透過 compose 網路連 MySQL：位址是服務名稱 `mysql`、埠 3306（compose 會覆寫 `.env` 裡給本機用的 `127.0.0.1` 與 `MYSQL_PORT`），帳密從 `.env` 帶入，**不帶 root 密碼**。`data/raw` 唯讀掛載，`models/`、`reports/` 可寫。
 
@@ -626,9 +820,9 @@ docker compose --profile etl run --rm etl python -m ml.select
 | 層 | 位置 | 需要 MySQL | 說明 |
 |---|---|---|---|
 | 單元測試 | `tests/unit/` | 不需要 | 純邏輯，任何時候都能跑 |
-| 整合測試 | `tests/integration/` | 需要 | 連到獨立的測試資料庫 `factory_test`，不碰正式資料 |
+| 整合測試 | `tests/integration/` | 需要 | 連到獨立的測試資料庫 `factory_test`，不碰正式資料（預測紀錄、`/metrics`、資料庫斷線也在這裡測：斷線是真的連到關閉的埠或用錯的密碼） |
 
-第一次跑整合測試前（或 schema 有修改後），先建立測試資料庫。腳本會用 root 帳號**刪除並重建** `MYSQL_TEST_DATABASE`，再載入與正式庫相同的建表 SQL：
+第一次跑整合測試前（或 schema 有修改後），先建立測試資料庫。腳本會用 root 帳號**刪除並重建** `MYSQL_TEST_DATABASE`，再依檔名順序載入 `db/init/*.sql`（與正式庫第一次啟動時相同）：
 
 ```bash
 python -m scripts.setup_test_db
@@ -652,7 +846,7 @@ pytest
 |---|---|
 | [`docs/ai4i-data-guide.html`](docs/ai4i-data-guide.html) | 資料集說明：欄位意義、故障模式、衍生特徵 |
 | [`docs/data-sources.md`](docs/data-sources.md) | 資料來源與授權 |
-| [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則 |
+| [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則、預測紀錄 `prediction_logs` |
 | [`docs/sample-quality-report.json`](docs/sample-quality-report.json) | 真實檔第一次載入的完整品質報告（範例） |
 | [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果、模型選擇與門檻、最終測試集結果與解讀 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
