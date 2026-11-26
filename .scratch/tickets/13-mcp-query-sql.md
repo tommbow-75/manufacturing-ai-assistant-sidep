@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.3.3-mcp-query-sql
 **Blocked by:** 04 ETL 資料品質報告、08 預測紀錄與漂移偵測
-**Status:** todo
+**Status:** doing
 **學習目標:** 縱深防禦：讓 LLM 自己寫 SQL 時，真正的安全保證來自哪一層。
 
 **What to build:** 擁有者在 Claude Desktop 設定好 MCP server（透過 `wsl` 指令以 stdio 啟動）後，用中文問「3 號機最近一週的故障率是多少？」或「上次 ETL 有幾筆被退回？」，Claude 會自己寫 SELECT、呼叫 `query_sql` 並根據結果回答。寫入語句、多句 SQL、非白名單資料表、超時查詢都會被擋下，並回傳 LLM 看得懂的錯誤訊息。這張票同時建立 MCP server 本體，後續工具都掛在同一份 server 上。
