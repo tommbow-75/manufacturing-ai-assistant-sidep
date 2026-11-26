@@ -1,0 +1,8 @@
+# Monitoring dashboard (and the dashboard image): everything in core.txt, plus Streamlit.
+-r core.txt
+streamlit==1.67.0
+# Streamlit's own charting library; pinned to the version Streamlit 1.67.0 installs, so
+# the charts look the same everywhere.
+altair==6.3.0
+# HTTP client the dashboard calls the prediction API with (also used by the API tests).
+httpx==0.28.1

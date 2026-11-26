@@ -33,6 +33,15 @@ RAW_FEATURE_NAMES = [*NUMERIC_COLUMNS, *QUALITY_TYPE_COLUMNS]
 _RPM_TO_RAD_PER_S = 2 * math.pi / 60
 
 
+def power_w(torque_nm, rotational_speed_rpm):
+    """Mechanical power [W] = torque [Nm] x angular speed [rad/s] (PWF, D15, D16).
+
+    Numbers or pandas Series. The one place the formula lives: the model's feature step
+    and the dashboard's SPC chart (ticket 09) both call it.
+    """
+    return torque_nm * rotational_speed_rpm * _RPM_TO_RAD_PER_S
+
+
 class FeatureBuilder(TransformerMixin, BaseEstimator):
     """Turn a DataFrame of raw readings into the FEATURE_NAMES columns.
 
@@ -58,7 +67,7 @@ class FeatureBuilder(TransformerMixin, BaseEstimator):
         _check(X)
         out = X[NUMERIC_COLUMNS].astype(float).reset_index(drop=True)
         out["temp_diff_k"] = out["process_temp_k"] - out["air_temp_k"]
-        out["power_w"] = out["torque_nm"] * out["rotational_speed_rpm"] * _RPM_TO_RAD_PER_S
+        out["power_w"] = power_w(out["torque_nm"], out["rotational_speed_rpm"])
         out["strain_min_nm"] = out["tool_wear_min"] * out["torque_nm"]
         quality_type = X["quality_type"].reset_index(drop=True)
         for t, column in zip(QUALITY_TYPES, QUALITY_TYPE_COLUMNS):

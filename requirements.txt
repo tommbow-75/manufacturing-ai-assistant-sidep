@@ -1,6 +1,7 @@
-# Everything for local development and CI: the API and ETL packages, plus the test tools.
-# The container images install only their part: requirements/core.txt (ETL, training)
-# or requirements/api.txt (prediction API). Pinned versions (D8).
+# Everything for local development and CI: the API, ETL and dashboard packages, plus the
+# test tools. The container images install only their part: requirements/core.txt (ETL,
+# training), requirements/api.txt (prediction API) or requirements/dashboard.txt
+# (monitoring dashboard). Pinned versions (D8).
 -r requirements/api.txt
+-r requirements/dashboard.txt
 pytest==9.2.0
-httpx==0.28.1  # fastapi.testclient.TestClient

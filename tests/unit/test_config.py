@@ -138,3 +138,29 @@ def test_bad_drift_settings_are_refused_with_the_variable_name(env, name):
 
     with pytest.raises(ValueError, match=name):
         load_api_settings(env)
+
+
+# --- monitoring dashboard settings (ticket 09) ---------------------------------------
+
+
+def test_dashboard_settings_default_to_the_local_api_and_a_five_minute_risk_cache():
+    from common.config import load_dashboard_settings
+
+    s = load_dashboard_settings({})
+    assert (s.api_url, s.risk_cache_ttl_s, s.db) == ("http://127.0.0.1:8000", 300, None)
+
+
+def test_dashboard_settings_come_from_the_environment():
+    from common.config import load_dashboard_settings
+
+    s = load_dashboard_settings({**FULL_ENV, "API_URL": "http://api:8000/", "DASHBOARD_RISK_TTL_S": "60"})
+    assert (s.api_url, s.risk_cache_ttl_s) == ("http://api:8000", 60)  # no trailing slash
+    assert s.db == load_mysql_settings(FULL_ENV)
+
+
+@pytest.mark.parametrize("bad", ["0", "soon", "-1"])
+def test_dashboard_cache_ttl_must_be_a_positive_integer(bad):
+    from common.config import load_dashboard_settings
+
+    with pytest.raises(ValueError, match="DASHBOARD_RISK_TTL_S"):
+        load_dashboard_settings({"DASHBOARD_RISK_TTL_S": bad})

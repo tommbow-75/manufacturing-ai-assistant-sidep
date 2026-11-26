@@ -22,6 +22,8 @@ DEFAULT_MODEL_DIR = "models"
 DEFAULT_PREDICT_MAX_BATCH = 1000
 DEFAULT_DRIFT_WINDOW = 500       # /metrics compares the latest 500 predictions with training
 DEFAULT_DRIFT_MIN_SAMPLES = 200  # fewer than this: "insufficient_data" instead of a PSI
+DEFAULT_API_URL = "http://127.0.0.1:8000"  # where the dashboard finds the prediction API
+DEFAULT_RISK_CACHE_TTL_S = 300   # the dashboard re-scores the machines at most every 5 minutes
 
 
 class MissingSettingError(RuntimeError):
@@ -103,6 +105,28 @@ def load_api_settings(env: Mapping[str, str] | None = None) -> ApiSettings:
         model_dir=Path(model_dir), max_batch_size=_max_batch(env),
         prediction_log_db=log_db, drift_window=window, drift_min_samples=min_samples,
     )
+
+
+@dataclass(frozen=True)
+class DashboardSettings:
+    api_url: str            # prediction API base URL, no trailing slash
+    risk_cache_ttl_s: int   # how long the machine-status risk scores are reused
+    # Where the dashboard reads readings and failure history: the application database.
+    # None: the database sections show "not configured", the drift section still works.
+    db: MySQLSettings | None = None
+
+
+def load_dashboard_settings(env: Mapping[str, str] | None = None) -> DashboardSettings:
+    """Settings for the monitoring dashboard (ticket 09). Everything has a default except
+    the database, which may be missing: the page then shows why, section by section."""
+    env = _environment(env)
+    api_url = (env.get("API_URL", "").strip() or DEFAULT_API_URL).rstrip("/")
+    try:
+        db = load_mysql_settings(env)
+    except MissingSettingError:
+        db = None
+    ttl = _positive_int(env, "DASHBOARD_RISK_TTL_S", DEFAULT_RISK_CACHE_TTL_S)
+    return DashboardSettings(api_url=api_url, risk_cache_ttl_s=ttl, db=db)
 
 
 def _environment(env: Mapping[str, str] | None) -> Mapping[str, str]:

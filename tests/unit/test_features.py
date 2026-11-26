@@ -131,3 +131,13 @@ def test_a_feature_step_saved_before_the_derived_switch_still_loads(tmp_path):
     joblib.dump(old, path)
 
     assert joblib.load(path).transform(pd.DataFrame([UDI_1])).equals(features(UDI_1))
+
+
+def test_power_w_is_torque_times_angular_speed():
+    from ml.features import power_w
+
+    # 40 Nm at 1,500 rpm: 1,500 / 60 = 25 rev/s = 50*pi rad/s; 40 * 50*pi = 2,000*pi = 6,283.185 W
+    assert power_w(40.0, 1500) == pytest.approx(6283.185, abs=1e-3)
+    # works element-wise on columns: 10 Nm at 600 rpm = 10 * 20*pi = 200*pi = 628.319 W
+    out = power_w(pd.Series([40.0, 10.0]), pd.Series([1500, 600]))
+    assert list(out) == pytest.approx([6283.185, 628.319], abs=1e-3)

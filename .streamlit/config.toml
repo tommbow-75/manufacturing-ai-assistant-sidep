@@ -1,0 +1,10 @@
+# Streamlit settings for `streamlit run dashboard/app.py` (read from the project root) and
+# the dashboard image. Nothing secret here; connection settings come from .env.
+[browser]
+gatherUsageStats = false  # no usage statistics sent to Streamlit
+
+[server]
+headless = true           # do not try to open a browser (WSL, containers)
+
+[client]
+toolbarMode = "viewer"    # hide the developer menu and the "Deploy" button
