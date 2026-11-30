@@ -2,7 +2,7 @@
 
 **Branch:** feat/v0.3.2-retrieval-evaluation
 **Blocked by:** 11 SOP 向量索引與檢索
-**Status:** todo
+**Status:** doing
 **學習目標:** 用數據做技術選型：Hit@k、MRR 與相似度門檻校正。
 
 **What to build:** 擁有者執行評估指令，20 題（直接 6、口語改寫 6、現象 5、困難 3）跑完後得到 Hit@1、Hit@3、MRR 比較表：標題切塊 vs 固定長度切塊、`granite-embedding` vs `snowflake-arctic-embed2`（查證通過才納入）、選做的 Voyage AI 雲端對照。結果寫進文件，選定主力 embedding 與 `search_sop` 的最低相似度門檻，並列出失敗案例分析。
