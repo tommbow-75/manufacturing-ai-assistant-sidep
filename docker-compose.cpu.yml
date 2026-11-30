@@ -1,0 +1,8 @@
+# Ollama on the CPU only (D39): for a machine without an NVIDIA GPU, or as the CPU side of
+# the GPU-vs-CPU benchmark (D38, ticket 20). Use it on top of docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.cpu.yml --profile rag up -d
+# The models volume is the same, so pulled models are reused. !reset needs Docker Compose
+# 2.24 or later (docker compose version).
+services:
+  ollama:
+    deploy: !reset {}

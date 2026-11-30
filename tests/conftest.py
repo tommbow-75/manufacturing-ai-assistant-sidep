@@ -5,6 +5,7 @@ Markers (registered in pytest.ini):
                unless REQUIRE_INTEGRATION=1 (set in CI): then the run stops
                with an error, so CI can never go green by skipping everything.
   ollama       skipped unless OLLAMA_BASE_URL is set.
+  qdrant       skipped unless QDRANT_URL is set.
   claude       skipped unless ANTHROPIC_API_KEY is set.
 """
 
@@ -32,6 +33,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             skip_reasons["integration"] = f"MySQL not available: {reason}"
     if not os.environ.get("OLLAMA_BASE_URL"):
         skip_reasons["ollama"] = "OLLAMA_BASE_URL is not set"
+    if not os.environ.get("QDRANT_URL"):
+        skip_reasons["qdrant"] = "QDRANT_URL is not set"
     if not os.environ.get("ANTHROPIC_API_KEY"):
         skip_reasons["claude"] = "ANTHROPIC_API_KEY is not set"
 

@@ -3,6 +3,9 @@
 #   docker compose --profile api up -d --build             + the prediction API on port ${API_PORT:-8000}
 #   docker compose --profile dashboard up -d --build       + the API + the dashboard on port ${DASHBOARD_PORT:-8501}
 #   docker compose --profile etl run --rm etl [command]    one-off ETL / training job, then removed
+#   docker compose --profile rag up -d                     + Qdrant (6333) + Ollama with the GPU (11434)
+#   docker compose -f docker-compose.yml -f docker-compose.cpu.yml --profile rag up -d
+#                                                          the same, Ollama on the CPU only
 # Containers reach MySQL by its service name (MYSQL_HOST=mysql, port 3306 inside the
 # compose network); the values in .env (127.0.0.1, MYSQL_PORT) are for commands run on the host.
 services:
@@ -100,5 +103,43 @@ services:
       - ./models:/app/models
       - ./reports:/app/reports
 
+  # SOP vector store (D23, ADR-009). python -m rag.index / rag.search run on the host and
+  # reach it at QDRANT_URL (default http://127.0.0.1:6333). The image tag matches the
+  # pinned qdrant-client (requirements/rag.txt).
+  qdrant:
+    profiles: ["rag"]
+    image: qdrant/qdrant:v1.20.2
+    restart: unless-stopped
+    environment:
+      # Data stays in the plant: no anonymous usage reports to telemetry.qdrant.io.
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    volumes:
+      # A named volume, not a folder in the repository: the index never ends up in git.
+      - qdrant_data:/qdrant/storage
+
+  # Local models (D39): the embedding model of D24 now, local LLMs in M4 (D40).
+  # Models are pulled into the volume: docker compose exec ollama ollama pull <model>.
+  # GPU through the NVIDIA runtime (Docker Desktop + WSL2 needs a current NVIDIA driver);
+  # without a GPU add -f docker-compose.cpu.yml, which removes the device reservation.
+  ollama:
+    profiles: ["rag"]
+    image: ollama/ollama:0.40.18
+    restart: unless-stopped
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
 volumes:
   mysql_data:
+  qdrant_data:
+  ollama_models:

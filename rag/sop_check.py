@@ -55,6 +55,16 @@ def check_sop(text: str, filename: str | None = None) -> list[str]:
     return errors
 
 
+def parse_front_matter(text: str, filename: str | None = None) -> tuple[dict, str, list[str]]:
+    """(metadata, body, errors) where errors are the front-matter errors of check_sop only
+    (the section rules are not checked). The chunker (ticket 11) reads documents with this."""
+    doc = filename or "<文字>"
+    meta, body, problem = _split_front_matter(text)
+    if problem:
+        return meta, body, [f"{doc}: YAML 開頭: {problem}"]
+    return meta, body, [f"{doc}: YAML 欄位 {name}: {what}" for name, what in _field_errors(meta, filename)]
+
+
 def _split_front_matter(text: str) -> tuple[dict, str, str | None]:
     """(metadata, body, problem): problem is None when the front matter parsed into a mapping.
 

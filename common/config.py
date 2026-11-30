@@ -24,6 +24,14 @@ DEFAULT_DRIFT_WINDOW = 500       # /metrics compares the latest 500 predictions 
 DEFAULT_DRIFT_MIN_SAMPLES = 200  # fewer than this: "insufficient_data" instead of a PSI
 DEFAULT_API_URL = "http://127.0.0.1:8000"  # where the dashboard finds the prediction API
 DEFAULT_RISK_CACHE_TTL_S = 300   # the dashboard re-scores the machines at most every 5 minutes
+DEFAULT_QDRANT_URL = "http://127.0.0.1:6333"       # the qdrant compose service, seen from the host
+DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"  # the ollama compose service, seen from the host
+# D24 (provisional): IBM granite-embedding, multilingual 278M. The bare name or :latest is
+# the 30M English-only model (docs/embedding-research.md).
+DEFAULT_EMBEDDING_MODEL = "granite-embedding:278m"
+# "fake": a deterministic character n-gram hash, no model needed (tests, cloud demos);
+# its scores have no semantic meaning.
+EMBEDDING_PROVIDERS = ("ollama", "fake")
 
 
 class MissingSettingError(RuntimeError):
@@ -127,6 +135,30 @@ def load_dashboard_settings(env: Mapping[str, str] | None = None) -> DashboardSe
         db = None
     ttl = _positive_int(env, "DASHBOARD_RISK_TTL_S", DEFAULT_RISK_CACHE_TTL_S)
     return DashboardSettings(api_url=api_url, risk_cache_ttl_s=ttl, db=db)
+
+
+@dataclass(frozen=True)
+class RagSettings:
+    qdrant_url: str          # no trailing slash
+    embedding_provider: str  # one of EMBEDDING_PROVIDERS
+    embedding_model: str     # Ollama model name; ignored by the fake provider
+    ollama_base_url: str     # no trailing slash
+
+
+def load_rag_settings(env: Mapping[str, str] | None = None) -> RagSettings:
+    """Settings for SOP indexing and search (ticket 11). Nothing is secret, everything has a
+    default: changing the embedding model at the D24/D40 checkpoint is a .env change only."""
+    env = _environment(env)
+    provider = env.get("EMBEDDING_PROVIDER", "").strip().lower() or EMBEDDING_PROVIDERS[0]
+    if provider not in EMBEDDING_PROVIDERS:
+        raise ValueError(f"EMBEDDING_PROVIDER must be one of {', '.join(EMBEDDING_PROVIDERS)}, "
+                         f"got {env['EMBEDDING_PROVIDER'].strip()!r}")
+    return RagSettings(
+        qdrant_url=(env.get("QDRANT_URL", "").strip() or DEFAULT_QDRANT_URL).rstrip("/"),
+        embedding_provider=provider,
+        embedding_model=env.get("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODEL,
+        ollama_base_url=(env.get("OLLAMA_BASE_URL", "").strip() or DEFAULT_OLLAMA_BASE_URL).rstrip("/"),
+    )
 
 
 def _environment(env: Mapping[str, str] | None) -> Mapping[str, str]:
