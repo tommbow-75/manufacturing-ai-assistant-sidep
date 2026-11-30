@@ -229,3 +229,6 @@ reports/
 # Trained models and their metadata (python -m ml.train). Re-create them, never commit them (D19).
 models/*
 !models/.gitkeep
+
+# MCP server call logs (logs/query_sql.log ...), written at run time
+logs/

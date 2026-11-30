@@ -6,7 +6,10 @@ Uses the root account, only here, to:
 1. drop and re-create MYSQL_TEST_DATABASE (default name: factory_test),
 2. grant the application account (MYSQL_USER) full rights on that database only,
 3. load every db/init/*.sql file, in file-name order, exactly what the MySQL container
-   runs on its first start, so the test database always matches production.
+   runs on its first start, so the test database always matches production,
+4. create the read-only account of query_sql (MYSQL_READONLY_USER) if it does not exist,
+   set its password, and grant it SELECT on the whitelisted tables of the test database,
+   as db/init/03_readonly_user.sh does for production (D31, ADR-011).
 """
 
 from __future__ import annotations
@@ -19,8 +22,14 @@ from pathlib import Path
 import pymysql
 from pymysql.constants import CLIENT
 
-from common.config import MissingSettingError, load_mysql_root_settings, load_mysql_settings
+from common.config import (
+    MissingSettingError,
+    load_mysql_readonly_settings,
+    load_mysql_root_settings,
+    load_mysql_settings,
+)
 from common.db import connect
+from mcp_server.sql_guard import ALLOWED_TABLES
 
 INIT_DIR = Path(__file__).resolve().parent.parent / "db" / "init"
 _SAFE_DB_NAME = re.compile(r"^[A-Za-z0-9_]+$")
@@ -40,6 +49,7 @@ def setup_test_database(env: Mapping[str, str] | None = None) -> str:
         raise ValueError(f"MYSQL_TEST_DATABASE may only contain letters, digits and _: {test_db!r}")
     if test_db == production_db:
         raise ValueError("MYSQL_TEST_DATABASE must differ from MYSQL_DATABASE; this script drops it.")
+    readonly = load_mysql_readonly_settings(env, test=True)
 
     scripts = [path.read_text(encoding="utf-8") for path in schema_files()]
     conn = connect(load_mysql_root_settings(env), autocommit=True, client_flag=CLIENT.MULTI_STATEMENTS)
@@ -54,9 +64,19 @@ def setup_test_database(env: Mapping[str, str] | None = None) -> str:
                 cur.execute(sql)
                 while cur.nextset():  # walk every statement so a failing one raises here
                     pass
+            _grant_readonly(cur, test_db, readonly.user, readonly.password)
     finally:
         conn.close()
     return test_db
+
+
+def _grant_readonly(cur, database: str, user: str, password: str) -> None:
+    """The read-only account: SELECT on the whitelisted tables of `database`, nothing else.
+    Re-running only resets the password and repeats the grants."""
+    cur.execute("CREATE USER IF NOT EXISTS %s@'%%' IDENTIFIED BY %s", (user, password))
+    cur.execute("ALTER USER %s@'%%' IDENTIFIED BY %s", (user, password))
+    for table in ALLOWED_TABLES:
+        cur.execute(f"GRANT SELECT ON `{database}`.`{table}` TO %s@'%%'", (user,))
 
 
 def main() -> int:
@@ -70,6 +90,7 @@ def main() -> int:
         return 1
     files = ", ".join(p.name for p in schema_files())
     print(f"Test database `{name}` is ready (schema: {files}).")
+    print(f"Read-only account: SELECT on {', '.join(ALLOWED_TABLES)}.")
     return 0
 
 

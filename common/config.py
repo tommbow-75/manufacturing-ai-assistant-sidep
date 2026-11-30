@@ -24,6 +24,9 @@ DEFAULT_DRIFT_WINDOW = 500       # /metrics compares the latest 500 predictions 
 DEFAULT_DRIFT_MIN_SAMPLES = 200  # fewer than this: "insufficient_data" instead of a PSI
 DEFAULT_API_URL = "http://127.0.0.1:8000"  # where the dashboard finds the prediction API
 DEFAULT_RISK_CACHE_TTL_S = 300   # the dashboard re-scores the machines at most every 5 minutes
+DEFAULT_MCP_LOG_DIR = "logs"     # MCP tool call logs; relative paths start at the project root
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 class MissingSettingError(RuntimeError):
@@ -61,6 +64,25 @@ def load_mysql_settings(env: Mapping[str, str] | None = None, *, test: bool = Fa
         port=_port(env),
         user=values["MYSQL_USER"],
         password=values["MYSQL_PASSWORD"],
+        database=values[db_var],
+    )
+
+
+def load_mysql_readonly_settings(env: Mapping[str, str] | None = None, *, test: bool = False) -> MySQLSettings:
+    """Settings for the read-only account the MCP tools query with (D31, ADR-011).
+
+    Same host and database as the application account, but its own user and password:
+    it may only SELECT from the whitelisted tables. There is deliberately no fallback to
+    MYSQL_USER, which can write. test=True points at MYSQL_TEST_DATABASE.
+    """
+    env = _environment(env)
+    db_var = "MYSQL_TEST_DATABASE" if test else "MYSQL_DATABASE"
+    values = _require(env, ["MYSQL_HOST", "MYSQL_READONLY_USER", "MYSQL_READONLY_PASSWORD", db_var])
+    return MySQLSettings(
+        host=values["MYSQL_HOST"],
+        port=_port(env),
+        user=values["MYSQL_READONLY_USER"],
+        password=values["MYSQL_READONLY_PASSWORD"],
         database=values[db_var],
     )
 
@@ -127,6 +149,28 @@ def load_dashboard_settings(env: Mapping[str, str] | None = None) -> DashboardSe
         db = None
     ttl = _positive_int(env, "DASHBOARD_RISK_TTL_S", DEFAULT_RISK_CACHE_TTL_S)
     return DashboardSettings(api_url=api_url, risk_cache_ttl_s=ttl, db=db)
+
+
+@dataclass(frozen=True)
+class McpSettings:
+    # Account query_sql runs with. None: the server still starts (Claude Desktop shows a
+    # server that fails to start with little detail) and the tool answers with the reason.
+    readonly_db: MySQLSettings | None
+    unavailable_reason: str | None
+    log_dir: Path  # one <tool>.log file per tool, JSON lines
+
+
+def load_mcp_settings(env: Mapping[str, str] | None = None) -> McpSettings:
+    """Settings for the MCP server (ticket 13). Only the read-only account is needed."""
+    env = _environment(env)
+    try:
+        db, reason = load_mysql_readonly_settings(env), None
+    except MissingSettingError as exc:
+        db, reason = None, str(exc)
+    log_dir = Path(env.get("MCP_LOG_DIR", "").strip() or DEFAULT_MCP_LOG_DIR)
+    if not log_dir.is_absolute():
+        log_dir = PROJECT_ROOT / log_dir
+    return McpSettings(readonly_db=db, unavailable_reason=reason, log_dir=log_dir)
 
 
 def _environment(env: Mapping[str, str] | None) -> Mapping[str, str]:
