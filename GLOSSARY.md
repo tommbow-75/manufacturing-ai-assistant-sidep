@@ -169,8 +169,12 @@ _Avoid_: 編碼器、LLM
 _Avoid_: top-k（兩者不同：top-k 限數量，門檻限品質）
 
 **Hit@k／MRR**:
-檢索評估指標：Hit@k 是正確文件是否出現在前 k 名；MRR 是正確文件名次倒數的平均（D29）。
+檢索評估指標：Hit@k 是正確文件是否出現在前 k 名；MRR 是正確文件名次倒數的平均（D29）。名次＝第一個屬於正確文件的段落排第幾（`docs/retrieval-eval.md`）。
 _Avoid_: 準確率、召回率
+
+**評估題組／負例**:
+`data/eval/retrieval_questions.yaml`：20 題有標準答案（`doc_id`＋應命中章節）的檢索評估題，加上與 SOP 無關的負例題；負例不計入指標，只用來校正相似度門檻（D29、D33）。
+_Avoid_: 測試集（那是模型的最終測試集，D17）
 
 ### MCP 與 LLM
 

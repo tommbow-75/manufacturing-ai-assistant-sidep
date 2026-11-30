@@ -47,6 +47,10 @@ class EmbeddingError(RuntimeError):
     """The embedding provider could not turn the texts into vectors; the message says why."""
 
 
+class InputTooLongError(EmbeddingError):
+    """Ollama refused a text longer than the model's context (asked with truncate false)."""
+
+
 class FakeEmbedder:
     """Character 1- and 2-gram counts hashed into `dimension` buckets, L2-normalized."""
 
@@ -86,6 +90,7 @@ class OllamaEmbedder:
         self.batch_size = batch_size
         self._client = client or httpx.Client(base_url=self.base_url, timeout=timeout_s)
         self._dimension: int | None = None
+        self.context_length_key: str | None = None  # which model_info key context_length() read
 
     @property
     def name(self) -> str:
@@ -105,8 +110,36 @@ class OllamaEmbedder:
         return vectors
 
     def _embed_batch(self, texts: list[str]) -> list[Vector]:
+        response = self._post("/api/embed", {"model": self.model, "input": texts})
+        embeddings = response.json().get("embeddings") or []
+        if len(embeddings) != len(texts):
+            raise EmbeddingError(f"Ollama 收到 {len(texts)} 段文字，卻回傳了 {len(embeddings)} 個向量")
+        return [[float(x) for x in vector] for vector in embeddings]
+
+    def token_count(self, text: str) -> int:
+        """Tokens the model sees for `text` (ticket 12): prompt_eval_count of /api/embed asked
+        with truncate false, so Ollama counts the whole text instead of silently cutting it.
+        Raises InputTooLongError when Ollama refuses the text as longer than the model's context
+        (HTTP 400 with truncate false; not verified against a real Ollama in the cloud)."""
+        response = self._post("/api/embed", {"model": self.model, "input": [text], "truncate": False},
+                              too_long_is_400=True)
+        count = response.json().get("prompt_eval_count")
+        if not isinstance(count, int):
+            raise EmbeddingError("Ollama 的 /api/embed 回應沒有 prompt_eval_count，無法計算 token 數")
+        return count
+
+    def context_length(self) -> int | None:
+        """The model's input limit in tokens, from /api/show: model_info "<arch>.context_length"."""
+        info = self._post("/api/show", {"model": self.model}).json().get("model_info") or {}
+        for key, value in info.items():
+            if key.endswith(".context_length") and isinstance(value, int):
+                self.context_length_key = key
+                return value
+        return None
+
+    def _post(self, path: str, payload: dict, *, too_long_is_400: bool = False) -> httpx.Response:
         try:
-            response = self._client.post("/api/embed", json={"model": self.model, "input": texts})
+            response = self._client.post(path, json=payload)
         except httpx.TransportError as exc:
             raise EmbeddingError(
                 f"無法連線到 Ollama（{self.base_url}）：{exc}。請先啟動："
@@ -115,12 +148,11 @@ class OllamaEmbedder:
             raise EmbeddingError(
                 f"Ollama 沒有模型 {self.model}（{_error_text(response)}）。請先下載："
                 f"docker compose exec ollama ollama pull {self.model}")
+        if response.status_code == 400 and too_long_is_400:
+            raise InputTooLongError(f"Ollama 拒絕（truncate=false）：{_error_text(response)}")
         if response.status_code != 200:
             raise EmbeddingError(f"Ollama 回應 HTTP {response.status_code}：{_error_text(response)}")
-        embeddings = response.json().get("embeddings") or []
-        if len(embeddings) != len(texts):
-            raise EmbeddingError(f"Ollama 收到 {len(texts)} 段文字，卻回傳了 {len(embeddings)} 個向量")
-        return [[float(x) for x in vector] for vector in embeddings]
+        return response
 
 
 def _error_text(response: httpx.Response) -> str:
