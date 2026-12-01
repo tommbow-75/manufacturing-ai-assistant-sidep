@@ -1150,7 +1150,7 @@ python -m rag.index
 python -m rag.search "鑽針斷了怎麼辦"
 ```
 
-預期（雲端未驗證）：前 5 段以 DRL-001 為主，第一名應是 DRL-001，且「DRL-001 鑽孔作業與鑽針壽命管理 > 異常處理」（表格第一列「鑽孔中斷針，機台停止」）應在前 3 名內。分數無法在雲端得知；這個預期也寫成了測試（`tests/integration/test_ollama_embedding.py`，見下方「測試」）。若結果不符，正是 ticket 12 評估要分析的失敗案例。
+預期：第一名是 DRL-001（`tests/integration/test_ollama_embedding.py` 也檢查這一點）。擁有者本機第一次用 `granite-embedding:278m` 跑的結果：前 3 名都是 DRL-001，但依序是「作業步驟」「名詞定義」「目的」，「異常處理」（Markdown 表格）沒有進前 3 名。章節排名屬於檢索品質，由 ticket 12 的評估（章節 Hit@k）量測與分析，不寫成測試。
 
 可選的過濾條件（D33），兩個一起用時要同時符合：
 
@@ -1298,7 +1298,7 @@ pytest
 - 只跑單元測試：`pytest tests/unit`
 - 標記 `ollama`、`qdrant`、`claude` 的測試，在沒有設定 `OLLAMA_BASE_URL`、`QDRANT_URL`、`ANTHROPIC_API_KEY` 時自動略過（`.env.example` 刻意把前兩個註解掉）。SOP 檢索的單元測試用 Qdrant 的記憶體模式與假 embedding，不需要任何容器。
 - 對真的 Qdrant 容器跑索引與過濾（用假 embedding，自己的暫時 collection，跑完刪除）：`QDRANT_URL=http://127.0.0.1:6333 pytest -m qdrant`
-- 對真的 Ollama 與模型（需先 `ollama pull`，**雲端未驗證**）：`OLLAMA_BASE_URL=http://127.0.0.1:11434 pytest -m ollama`。預期 3 passed：768 維、向量長度為 1、問「鑽針斷了怎麼辦」第一名是 DRL-001 且異常處理段落在前 3 名。
+- 對真的 Ollama 與模型（需先 `ollama pull`，**雲端未驗證**）：`OLLAMA_BASE_URL=http://127.0.0.1:11434 pytest -m ollama`。預期 3 passed：768 維、向量長度為 1、問「鑽針斷了怎麼辦」第一名是 DRL-001（章節排名由 ticket 12 評估，不在測試中斷言）。
 
 **CI**：每次 push 和 PR，GitHub Actions 會啟動 MySQL 8.4、建立測試資料庫，再跑全部測試（`.github/workflows/tests.yml`）。CI 設定 `REQUIRE_INTEGRATION=1`：MySQL 起不來時直接失敗，不會因為全部略過而顯示綠燈。資料庫密碼在每次執行時隨機產生，不寫進 git。
 
