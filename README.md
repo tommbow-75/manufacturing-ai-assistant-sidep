@@ -922,6 +922,97 @@ docker compose --profile etl run --rm etl python -m ml.select
 - 映像以非 root 使用者（uid 1000）執行。若你的 WSL 使用者 uid 不是 1000（`id -u` 查詢），在 `run` 後面加 `--user "$(id -u):$(id -g)"`。
 - 映像只有程式碼與套件；資料、模型、`.env` 都不會被打包（`.dockerignore` 用白名單）。
 
+### 12. SOP 文件與格式檢查
+
+RAG 的檢索來源是 `data/sop/` 下的虛構 SOP（標準作業程序）。目前有 5 份 MVP 文件（D27）：
+
+| doc_id | 標題 | process | related_failures |
+|---|---|---|---|
+| DRL-001 | 鑽孔作業與鑽針壽命管理 | drilling | TWF, OSF |
+| EQP-001 | 主軸散熱與冷卻系統點檢 | equipment | HDF |
+| EQP-002 | 主軸功率與扭力異常處置 | equipment | PWF |
+| EQP-003 | 設備通用保養與不明原因停機處置 | equipment | RNF, GENERAL |
+| QA-001 | SPC 管制圖判讀與 OCAP 異常處置計畫 | quality | PWF, GENERAL |
+
+> **5 份都是由 Claude 撰寫的虛構草稿**（`status: draft`），待擁有者依 PCB 製程經驗審閱修改。數值只引用 AI4I 的合成規則（例如 HDF：溫差 < 8.6 K 且轉速 < 1,380 rpm）、本專案的設定（成本法門檻、SPC ±3σ、功率規格 3,500～9,000 W、Cpk 判讀）與標明「示範值」的一般性數字，所以 RAG 的回答會和模型、儀表板一致。來源見 `docs/data-sources.md` 第 3 節。
+
+**範本**：`data/sop/_template.md`。每份 SOP 的格式（完整說明與理由見 [`docs/sop-format.md`](docs/sop-format.md)）：
+
+- 開頭是 YAML：`doc_id`（與檔名相同，例如 `DRL-001.md`）、`title`、`process`、`related_failures`、`version`（要加引號，例如 `"0.1"`），選填 `status`（`draft`／`reviewed`）、`author`。
+- 正文固定 7 個 `##` 章節，依序是：**目的、適用範圍、權責、名詞定義、作業步驟、異常處理、紀錄與參考文件**；其他內容放進 `###` 小節。
+- 「異常處理」用 `| 現象 | 可能原因 | 處置方式 |` 表格，一列一種現象。
+
+**修改草稿**：直接編輯 `data/sop/<doc_id>.md`。改完內容、確認不含任何真實公司的參數後，把 YAML 的 `status: draft` 改成 `status: reviewed`、`author` 改成你的名字，並調整 `version`（例如 `"1.0"`）。新增文件時複製範本成 `data/sop/<doc_id>.md`。
+
+**檢查**（不需要 MySQL）：
+
+```bash
+python -m rag.sop_check data/sop
+```
+
+實際輸出：
+
+```
+SOP 格式檢查：data/sop（5 份）
+  合格    DRL-001.md  鑽孔作業與鑽針壽命管理（草稿，待擁有者審閱）
+  合格    EQP-001.md  主軸散熱與冷卻系統點檢（草稿，待擁有者審閱）
+  合格    EQP-002.md  主軸功率與扭力異常處置（草稿，待擁有者審閱）
+  合格    EQP-003.md  設備通用保養與不明原因停機處置（草稿，待擁有者審閱）
+  合格    QA-001.md  SPC 管制圖判讀與 OCAP 異常處置計畫（草稿，待擁有者審閱）
+  略過    _template.md（以 _ 開頭的檔案不是 SOP，例如範本）
+結果：5 份全部合格
+```
+
+全部合格時結束碼是 0，否則是 1（`echo $?` 查看）。也可以只檢查一個檔案：`python -m rag.sop_check data/sop/DRL-001.md`。改成 `status: reviewed` 之後，那一行就不再顯示「草稿，待擁有者審閱」。
+
+**不合格的例子**：同一份文件的錯誤會一次全部列出。例如把 DRL-001 的版本號拿掉引號、把「權責」改名：
+
+```bash
+mkdir -p /tmp/sop-demo && sed -e 's/^version: "0.1"/version: 0.1/' -e 's/^## 權責/## 責任分工/' data/sop/DRL-001.md > /tmp/sop-demo/DRL-001.md
+```
+
+```bash
+python -m rag.sop_check /tmp/sop-demo
+```
+
+```
+SOP 格式檢查：/tmp/sop-demo（1 份）
+  不合格  DRL-001.md
+          - YAML 欄位 version: 必須加引號寫成文字（例如 "1.0"），實際為 數字 0.1
+          - 章節「責任分工」: 未定義的章節（其他內容請放進既有章節的 ### 小節）
+          - 章節「權責」: 缺少此章節
+結果：1 份中 0 份合格、1 份不合格
+```
+
+測試用的 8 份錯誤樣本在 `tests/fixtures/sop/`，每份只有一種錯誤：
+
+```bash
+python -m rag.sop_check tests/fixtures/sop
+```
+
+```
+SOP 格式檢查：tests/fixtures/sop（8 份）
+  不合格  BAD-001.md
+          - YAML 開頭: 找不到（檔案第一行必須是 ---）
+  不合格  BAD-002.md
+          - YAML 欄位 process: 缺少此欄位
+  不合格  BAD-003.md
+          - YAML 欄位 related_failures: 不允許的值 '斷針'（允許：TWF、HDF、PWF、OSF、RNF、GENERAL）
+  不合格  BAD-004.md
+          - YAML 欄位 doc_id: 'BAD-040' 與檔名 BAD-004.md 不一致
+  不合格  BAD-005.md
+          - 章節「權責」: 缺少此章節
+  不合格  BAD-006.md
+          - 章節順序: 應為 目的 → 適用範圍 → 權責 → 名詞定義 → 作業步驟 → 異常處理 → 紀錄與參考文件，實際為 目的 → 適用範圍 → 權責 → 名詞定義 → 異常處理 → 作業步驟 → 紀錄與參考文件
+  不合格  BAD-007.md
+          - 章節「異常處理」: 沒有表格（必須是「現象｜可能原因｜處置方式」的表格）
+  不合格  BAD-008.md
+          - 章節「異常處理」: 表頭應為「現象｜可能原因｜處置方式」，實際為「現象｜原因｜對策」
+結果：8 份中 0 份合格、8 份不合格
+```
+
+`pytest` 也會檢查 `data/sop/` 的 5 份文件與範本都合格，所以改壞了格式，測試（與 CI）會失敗。
+
 ## 測試
 
 測試分兩層：
@@ -958,6 +1049,7 @@ pytest
 | [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則、預測紀錄 `prediction_logs` |
 | [`docs/sample-quality-report.json`](docs/sample-quality-report.json) | 真實檔第一次載入的完整品質報告（範例） |
 | [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果、模型選擇與門檻、最終測試集結果與解讀 |
+| [`docs/sop-format.md`](docs/sop-format.md) | SOP 文件格式：YAML 欄位、7 個章節、異常處理表格、數值來源，以及格式檢查器檢查什麼 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 
 ## 資料來源與引用
