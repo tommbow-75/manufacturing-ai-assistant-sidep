@@ -1,5 +1,10 @@
-# SOP documents and retrieval (M3): python -m rag.sop_check (ticket 10); ticket 11 adds the
-# vector store and embedding clients here. Pinned versions (D8).
+# SOP documents and retrieval (M3): python -m rag.sop_check (ticket 10), python -m rag.index
+# and rag.search (ticket 11). Pinned versions (D8).
 # YAML front matter of the SOPs, read with yaml.safe_load only (never yaml.load: it can build
 # arbitrary Python objects).
 pyyaml==6.0.4
+# Qdrant client (D23). Keep it in step with the qdrant image tag in docker-compose.yml
+# (server v1.20.2); its in-memory mode (QdrantClient(":memory:")) runs the unit tests.
+qdrant-client==1.20.0
+# HTTP client for the Ollama embedding API (POST /api/embed); same pin as dashboard.txt.
+httpx==0.28.1

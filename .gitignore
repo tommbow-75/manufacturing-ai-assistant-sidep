@@ -229,3 +229,7 @@ reports/
 # Trained models and their metadata (python -m ml.train). Re-create them, never commit them (D19).
 models/*
 !models/.gitkeep
+
+# Qdrant data: compose keeps it in the qdrant_data volume; this catches a bind-mounted
+# folder (docker run -v ./qdrant_storage:/qdrant/storage), which must never be committed.
+qdrant_storage/
