@@ -57,3 +57,18 @@ def test_a_broken_drill_question_finds_the_drilling_sop(embedder):
     index.index(sop_files(SOP_DIR))
     hits = index.search("鑽針斷了怎麼辦")
     assert hits[0].doc_id == "DRL-001"
+
+
+# --- token check (ticket 12) --------------------------------------------------------------
+
+
+def test_the_model_reports_its_input_limit(embedder):
+    limit = embedder.context_length()
+    assert limit is not None and limit > 0
+    if MODEL == "granite-embedding:278m":
+        assert limit == 512  # model card (docs/embedding-research.md)
+
+
+def test_a_short_text_is_counted_in_tokens_without_truncation(embedder):
+    count = embedder.token_count("鑽針斷了怎麼辦")
+    assert 1 <= count <= 20  # 7 characters, plus the model's start / end tokens

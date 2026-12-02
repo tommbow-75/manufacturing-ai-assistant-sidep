@@ -191,3 +191,28 @@ def test_unknown_embedding_provider_is_refused_with_the_allowed_values():
 
     with pytest.raises(ValueError, match="EMBEDDING_PROVIDER must be one of ollama, fake, got 'voyage'"):
         load_rag_settings({"EMBEDDING_PROVIDER": "voyage"})
+
+
+# --- search_sop minimum score (ticket 12 calibrates it, ticket 15 uses it) ------------------
+
+
+def test_sop_min_score_is_unset_until_the_owner_fills_it_in():
+    from common.config import load_rag_settings
+
+    assert load_rag_settings({}).sop_min_score is None
+    assert load_rag_settings({"SOP_MIN_SCORE": "  "}).sop_min_score is None
+
+
+def test_sop_min_score_is_read_as_a_cosine_score():
+    from common.config import load_rag_settings
+
+    assert load_rag_settings({"SOP_MIN_SCORE": "0.62"}).sop_min_score == 0.62
+    assert load_rag_settings({"SOP_MIN_SCORE": "-0.1"}).sop_min_score == -0.1
+
+
+@pytest.mark.parametrize("bad", ["abc", "1.5", "-2", "nan"])
+def test_sop_min_score_outside_the_cosine_range_is_refused(bad):
+    from common.config import load_rag_settings
+
+    with pytest.raises(ValueError, match="SOP_MIN_SCORE must be a number between -1 and 1"):
+        load_rag_settings({"SOP_MIN_SCORE": bad})

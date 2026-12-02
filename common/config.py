@@ -143,6 +143,9 @@ class RagSettings:
     embedding_provider: str  # one of EMBEDDING_PROVIDERS
     embedding_model: str     # Ollama model name; ignored by the fake provider
     ollama_base_url: str     # no trailing slash
+    # search_sop drops chunks scoring below this cosine (D33). Calibrated by the owner with
+    # python -m rag.evaluate (ticket 12) for the chosen model; None until filled in.
+    sop_min_score: float | None = None
 
 
 def load_rag_settings(env: Mapping[str, str] | None = None) -> RagSettings:
@@ -158,7 +161,21 @@ def load_rag_settings(env: Mapping[str, str] | None = None) -> RagSettings:
         embedding_provider=provider,
         embedding_model=env.get("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODEL,
         ollama_base_url=(env.get("OLLAMA_BASE_URL", "").strip() or DEFAULT_OLLAMA_BASE_URL).rstrip("/"),
+        sop_min_score=_min_score(env),
     )
+
+
+def _min_score(env: Mapping[str, str]) -> float | None:
+    raw = env.get("SOP_MIN_SCORE", "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not -1 <= value <= 1:  # also false for nan
+        raise ValueError(f"SOP_MIN_SCORE must be a number between -1 and 1 (a cosine score), got {raw!r}")
+    return value
 
 
 def _environment(env: Mapping[str, str] | None) -> Mapping[str, str]:
