@@ -25,6 +25,13 @@ def main() -> None:
         db = settings.readonly_db
         log.info("query_sql uses %s@%s:%s/%s; call log in %s", db.user, db.host, db.port, db.database, settings.log_dir)
     log.info("predict_machine_risk / predict call the prediction API at %s", settings.api_url)
+    if settings.rag is None:
+        log.warning("search_sop is not configured: %s", settings.rag_unavailable_reason)
+    else:
+        rag = settings.rag
+        log.info("search_sop uses Qdrant at %s, %s embedding %s, min score %s", rag.qdrant_url,
+                 rag.embedding_provider, rag.embedding_model,
+                 rag.sop_min_score if rag.sop_min_score is not None else "none (SOP_MIN_SCORE is empty)")
     create_server(settings).run("stdio")
 
 
