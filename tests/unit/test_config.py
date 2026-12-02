@@ -168,6 +168,58 @@ def test_dashboard_cache_ttl_must_be_a_positive_integer(bad):
         load_dashboard_settings({"DASHBOARD_RISK_TTL_S": bad})
 
 
+# --- SOP retrieval settings (ticket 11) ------------------------------------------------
+
+
+def test_rag_settings_default_to_local_qdrant_and_granite_278m_through_local_ollama():
+    from common.config import load_rag_settings
+
+    s = load_rag_settings({})
+    assert (s.qdrant_url, s.embedding_provider, s.embedding_model, s.ollama_base_url) == (
+        "http://127.0.0.1:6333", "ollama", "granite-embedding:278m", "http://127.0.0.1:11434")
+
+
+def test_rag_settings_come_from_the_environment():
+    from common.config import load_rag_settings
+
+    s = load_rag_settings({"QDRANT_URL": "http://qdrant:6333/", "EMBEDDING_PROVIDER": "Fake",
+                           "EMBEDDING_MODEL": "other-embed:1b", "OLLAMA_BASE_URL": "http://ollama:11434/"})
+    assert (s.qdrant_url, s.embedding_provider, s.embedding_model, s.ollama_base_url) == (
+        "http://qdrant:6333", "fake", "other-embed:1b", "http://ollama:11434")
+
+
+def test_unknown_embedding_provider_is_refused_with_the_allowed_values():
+    from common.config import load_rag_settings
+
+    with pytest.raises(ValueError, match="EMBEDDING_PROVIDER must be one of ollama, fake, got 'voyage'"):
+        load_rag_settings({"EMBEDDING_PROVIDER": "voyage"})
+
+
+# --- search_sop minimum score (ticket 12 calibrates it, ticket 15 uses it) ------------------
+
+
+def test_sop_min_score_is_unset_until_the_owner_fills_it_in():
+    from common.config import load_rag_settings
+
+    assert load_rag_settings({}).sop_min_score is None
+    assert load_rag_settings({"SOP_MIN_SCORE": "  "}).sop_min_score is None
+
+
+def test_sop_min_score_is_read_as_a_cosine_score():
+    from common.config import load_rag_settings
+
+    assert load_rag_settings({"SOP_MIN_SCORE": "0.62"}).sop_min_score == 0.62
+    assert load_rag_settings({"SOP_MIN_SCORE": "-0.1"}).sop_min_score == -0.1
+
+
+@pytest.mark.parametrize("bad", ["abc", "1.5", "-2", "nan"])
+def test_sop_min_score_outside_the_cosine_range_is_refused(bad):
+    from common.config import load_rag_settings
+
+    with pytest.raises(ValueError, match="SOP_MIN_SCORE must be a number between -1 and 1"):
+        load_rag_settings({"SOP_MIN_SCORE": bad})
+
+
 # --- MCP server settings (ticket 13) ----------------------------------------------------
 
 READONLY_ENV = {**FULL_ENV, "MYSQL_READONLY_USER": "mcp_readonly", "MYSQL_READONLY_PASSWORD": "fake-ro"}

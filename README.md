@@ -4,7 +4,7 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M3 MVP**（M2 的預測 API、漂移偵測、監控儀表板已完成；MCP server 與 `query_sql` 見第 12 步）。
+> 開發中，目前進度：**M3**（M2 的預測 API、漂移偵測、監控儀表板已完成；SOP 文件、向量檢索與檢索評估見第 12～14 步，MCP server 與 `query_sql` 見第 15 步）。
 
 ## 環境需求
 
@@ -922,7 +922,519 @@ docker compose --profile etl run --rm etl python -m ml.select
 - 映像以非 root 使用者（uid 1000）執行。若你的 WSL 使用者 uid 不是 1000（`id -u` 查詢），在 `run` 後面加 `--user "$(id -u):$(id -g)"`。
 - 映像只有程式碼與套件；資料、模型、`.env` 都不會被打包（`.dockerignore` 用白名單）。
 
-### 12. MCP server 與 Claude Desktop
+### 12. SOP 文件與格式檢查
+
+RAG 的檢索來源是 `data/sop/` 下的虛構 SOP（標準作業程序）。目前有 5 份 MVP 文件（D27）：
+
+| doc_id | 標題 | process | related_failures |
+|---|---|---|---|
+| DRL-001 | 鑽孔作業與鑽針壽命管理 | drilling | TWF, OSF |
+| EQP-001 | 主軸散熱與冷卻系統點檢 | equipment | HDF |
+| EQP-002 | 主軸功率與扭力異常處置 | equipment | PWF |
+| EQP-003 | 設備通用保養與不明原因停機處置 | equipment | RNF, GENERAL |
+| QA-001 | SPC 管制圖判讀與 OCAP 異常處置計畫 | quality | PWF, GENERAL |
+
+> **5 份都是由 Claude 撰寫的虛構草稿**（`status: draft`），待擁有者依 PCB 製程經驗審閱修改。數值只引用 AI4I 的合成規則（例如 HDF：溫差 < 8.6 K 且轉速 < 1,380 rpm）、本專案的設定（成本法門檻、SPC ±3σ、功率規格 3,500～9,000 W、Cpk 判讀）與標明「示範值」的一般性數字，所以 RAG 的回答會和模型、儀表板一致。來源見 `docs/data-sources.md` 第 3 節。
+
+**範本**：`data/sop/_template.md`。每份 SOP 的格式（完整說明與理由見 [`docs/sop-format.md`](docs/sop-format.md)）：
+
+- 開頭是 YAML：`doc_id`（與檔名相同，例如 `DRL-001.md`）、`title`、`process`、`related_failures`、`version`（要加引號，例如 `"0.1"`），選填 `status`（`draft`／`reviewed`）、`author`。
+- 正文固定 7 個 `##` 章節，依序是：**目的、適用範圍、權責、名詞定義、作業步驟、異常處理、紀錄與參考文件**；其他內容放進 `###` 小節。
+- 「異常處理」用 `| 現象 | 可能原因 | 處置方式 |` 表格，一列一種現象。
+
+**修改草稿**：直接編輯 `data/sop/<doc_id>.md`。改完內容、確認不含任何真實公司的參數後，把 YAML 的 `status: draft` 改成 `status: reviewed`、`author` 改成你的名字，並調整 `version`（例如 `"1.0"`）。新增文件時複製範本成 `data/sop/<doc_id>.md`。
+
+**檢查**（不需要 MySQL）：
+
+```bash
+python -m rag.sop_check data/sop
+```
+
+實際輸出：
+
+```
+SOP 格式檢查：data/sop（5 份）
+  合格    DRL-001.md  鑽孔作業與鑽針壽命管理（草稿，待擁有者審閱）
+  合格    EQP-001.md  主軸散熱與冷卻系統點檢（草稿，待擁有者審閱）
+  合格    EQP-002.md  主軸功率與扭力異常處置（草稿，待擁有者審閱）
+  合格    EQP-003.md  設備通用保養與不明原因停機處置（草稿，待擁有者審閱）
+  合格    QA-001.md  SPC 管制圖判讀與 OCAP 異常處置計畫（草稿，待擁有者審閱）
+  略過    _template.md（以 _ 開頭的檔案不是 SOP，例如範本）
+結果：5 份全部合格
+```
+
+全部合格時結束碼是 0，否則是 1（`echo $?` 查看）。也可以只檢查一個檔案：`python -m rag.sop_check data/sop/DRL-001.md`。改成 `status: reviewed` 之後，那一行就不再顯示「草稿，待擁有者審閱」。
+
+**不合格的例子**：同一份文件的錯誤會一次全部列出。例如把 DRL-001 的版本號拿掉引號、把「權責」改名：
+
+```bash
+mkdir -p /tmp/sop-demo && sed -e 's/^version: "0.1"/version: 0.1/' -e 's/^## 權責/## 責任分工/' data/sop/DRL-001.md > /tmp/sop-demo/DRL-001.md
+```
+
+```bash
+python -m rag.sop_check /tmp/sop-demo
+```
+
+```
+SOP 格式檢查：/tmp/sop-demo（1 份）
+  不合格  DRL-001.md
+          - YAML 欄位 version: 必須加引號寫成文字（例如 "1.0"），實際為 數字 0.1
+          - 章節「責任分工」: 未定義的章節（其他內容請放進既有章節的 ### 小節）
+          - 章節「權責」: 缺少此章節
+結果：1 份中 0 份合格、1 份不合格
+```
+
+測試用的 8 份錯誤樣本在 `tests/fixtures/sop/`，每份只有一種錯誤：
+
+```bash
+python -m rag.sop_check tests/fixtures/sop
+```
+
+```
+SOP 格式檢查：tests/fixtures/sop（8 份）
+  不合格  BAD-001.md
+          - YAML 開頭: 找不到（檔案第一行必須是 ---）
+  不合格  BAD-002.md
+          - YAML 欄位 process: 缺少此欄位
+  不合格  BAD-003.md
+          - YAML 欄位 related_failures: 不允許的值 '斷針'（允許：TWF、HDF、PWF、OSF、RNF、GENERAL）
+  不合格  BAD-004.md
+          - YAML 欄位 doc_id: 'BAD-040' 與檔名 BAD-004.md 不一致
+  不合格  BAD-005.md
+          - 章節「權責」: 缺少此章節
+  不合格  BAD-006.md
+          - 章節順序: 應為 目的 → 適用範圍 → 權責 → 名詞定義 → 作業步驟 → 異常處理 → 紀錄與參考文件，實際為 目的 → 適用範圍 → 權責 → 名詞定義 → 異常處理 → 作業步驟 → 紀錄與參考文件
+  不合格  BAD-007.md
+          - 章節「異常處理」: 沒有表格（必須是「現象｜可能原因｜處置方式」的表格）
+  不合格  BAD-008.md
+          - 章節「異常處理」: 表頭應為「現象｜可能原因｜處置方式」，實際為「現象｜原因｜對策」
+結果：8 份中 0 份合格、8 份不合格
+```
+
+`pytest` 也會檢查 `data/sop/` 的 5 份文件與範本都合格，所以改壞了格式，測試（與 CI）會失敗。
+
+### 13. SOP 向量索引與檢索
+
+把 `data/sop/` 的 SOP 切成段落、轉成向量（embedding）存進 Qdrant，再用中文問題找出最相關的段落。對外只有兩個指令；切塊（`rag/chunking.py`）、embedding 供應方（`rag/embedding.py`）、向量庫（`rag/store.py`）都藏在後面：
+
+| 指令 | 做什麼 |
+|---|---|
+| `python -m rag.index` | 切塊 → embedding → 寫進 Qdrant。重跑只處理有變動的段落，刪掉的章節或文件會從索引清除 |
+| `python -m rag.search "問題"` | 回傳前 5 段：餘弦相似度分數、`doc_id`、章節路徑（例如 `DRL-001 鑽孔作業與鑽針壽命管理 > 異常處理`）、段落文字 |
+
+- **切塊**（D25）：依 `##` 章節切；超過 500 字再細切（優先切在段落之間，其次表格列、句號；表格列不切開，表格的後半段會重複表頭），相鄰段落重疊約 80 字；每段開頭補上「文件名稱 > 章節名稱」。「字」＝ Python 字串的字元數（中文字、英數字、空白、換行、`|` 各算 1）。`--chunking fixed` 是固定 500 字、重疊 80 字、不看標題的對照組（ticket 12 比較用）。
+- **embedding**（D24，暫定）：IBM `granite-embedding:278m`（多語言、768 維），經 Ollama 在本機執行。**一定要寫 `:278m`**：`granite-embedding`（＝`:latest`）是 30M 的純英文模型。查證過程與 arctic-embed2 不納入的理由見 [`docs/embedding-research.md`](docs/embedding-research.md)。
+- **向量庫**（D23）：Qdrant，一個「切塊方式 × 模型」一個 collection（例如 `sop__heading__granite-embedding-278m`），不同模型的向量不會混在一起。
+
+設定都在 `.env`，全部有預設值：`EMBEDDING_PROVIDER`（`ollama`／`fake`）、`EMBEDDING_MODEL`、`QDRANT_URL`（預設 `http://127.0.0.1:6333`）、`OLLAMA_BASE_URL`（預設 `http://127.0.0.1:11434`）。D24／D40 檢查點換模型時只改 `EMBEDDING_MODEL`，再跑一次 `python -m rag.index`（會建立新的 collection，舊的保留）。
+
+#### 啟動 Qdrant 與 Ollama
+
+有 NVIDIA GPU（預設，Ollama 用 GPU）：
+
+```bash
+docker compose --profile rag up -d
+```
+
+沒有 GPU，或要當 CPU 對照組（D38、D39）時，改用 CPU 版設定檔（`docker-compose.cpu.yml` 拿掉 GPU 的設定，需要 Docker Compose 2.24 以上）：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.cpu.yml --profile rag up -d
+```
+
+兩種都會一起啟動 MySQL（它不屬於任何 profile）。Qdrant 第一次啟動約需 10～20 秒，之後確認兩個服務都有回應：
+
+```bash
+curl http://127.0.0.1:6333/
+```
+
+```
+{"title":"qdrant - vector search engine","version":"1.20.2","commit":"23065a0bf6857c3e5da45f6c8939cc746cc0580e"}
+```
+
+```bash
+curl http://127.0.0.1:11434/api/version
+```
+
+```
+{"version":"0.40.18"}
+```
+
+確認 Ollama 有沒有用到 GPU：
+
+```bash
+docker compose logs ollama | grep "inference compute"
+```
+
+GPU 版應看到 `library=CUDA` 與顯示卡名稱（雲端沒有 GPU，未驗證）；CPU 版（雲端實際輸出）是 `id=cpu library=cpu ... name=cpu`。
+
+> Qdrant 的資料放在 compose 的 `qdrant_data` volume、Ollama 的模型放在 `ollama_models` volume，都不在 repo 裡；Qdrant 的匿名使用統計（telemetry）已關閉，資料不出廠。
+
+#### 下載 embedding 模型（第一次）
+
+```bash
+docker compose exec ollama ollama pull granite-embedding:278m
+```
+
+約 563 MB。確認模型可以用（回傳一個 768 維的向量）：
+
+```bash
+curl -s http://127.0.0.1:11434/api/embed -d '{"model": "granite-embedding:278m", "input": ["鑽針斷了怎麼辦"]}' | python3 -c "import sys, json; print(len(json.load(sys.stdin)['embeddings'][0]))"
+```
+
+預期輸出 `768`。
+
+> ⚠️ **以上兩步與下面所有用真實模型的輸出都「雲端未驗證」**：開發用的雲端環境無法下載任何模型。下面標「實際輸出」的都是雲端真的跑出來的（Qdrant 容器＋假 embedding）；用真實模型時，段數、`doc_id`、章節路徑都一樣（切塊與模型無關），只有分數與排序會不同。
+
+沒有先下載模型就建索引，會看到（雲端實際輸出，結束碼 2）：
+
+```
+錯誤：Ollama 沒有模型 granite-embedding:278m（model 'granite-embedding:278m' not found）。請先下載：docker compose exec ollama ollama pull granite-embedding:278m
+```
+
+#### 先看切塊結果（不需要 Qdrant 與模型）
+
+```bash
+python -m rag.index --dry-run
+```
+
+實際輸出：
+
+```
+SOP 切塊（不建立索引）：data/sop（5 份），方式 heading：依 ## 章節，超過 500 字再細切，重疊約 80 字
+  DRL-001  11 段  最短 77、中位數 356、最長 475 字
+  EQP-001  10 段  最短 57、中位數 197、最長 487 字
+  EQP-002  9 段  最短 65、中位數 347、最長 485 字
+  EQP-003  10 段  最短 101、中位數 319.5、最長 471 字
+  QA-001  13 段  最短 72、中位數 302、最長 496 字
+合計 53 段：最短 57、中位數 279、最長 496 字（不含開頭的「文件 > 章節」那一行）
+```
+
+固定長度切塊（`python -m rag.index --dry-run --chunking fixed`）是 35 段，除了每份文件最後一段，都是剛好 500 字。
+
+#### 建立索引
+
+```bash
+python -m rag.index
+```
+
+預期（雲端未驗證；段數與每份文件的行，和下面假 embedding 的實際輸出相同）：
+
+```
+SOP 索引：data/sop（5 份）→ collection sop__heading__granite-embedding-278m
+切塊：heading（依 ## 章節，超過 500 字再細切，重疊約 80 字）
+embedding：granite-embedding:278m（Ollama）
+  DRL-001  新增 11  更新 0  未變動 0  刪除 0
+  EQP-001  新增 10  更新 0  未變動 0  刪除 0
+  EQP-002  新增 9  更新 0  未變動 0  刪除 0
+  EQP-003  新增 10  更新 0  未變動 0  刪除 0
+  QA-001  新增 13  更新 0  未變動 0  刪除 0
+結果：新增 53、更新 0、未變動 0、刪除 0（collection 共 53 段）
+```
+
+第一次會載入模型，GPU 約幾秒、CPU 會久一些。建索引前會先做 SOP 格式檢查（第 12 步），有任何文件不合格就不建索引（結束碼 1）。
+
+**重跑不會重複**：每一段的 id 由「切塊方式／`doc_id`／段落序號」決定，並存一個內容雜湊。內容沒變的段落不會重算 embedding、也不會重寫：
+
+```bash
+python -m rag.index
+```
+
+最後一行應是 `結果：新增 0、更新 0、未變動 53、刪除 0（collection 共 53 段）`。
+
+**修改文件後**：直接再跑 `python -m rag.index`。只有改到的段落會「更新」；章節變少或文件刪除時，舊段落會「刪除」。索引永遠是 `data/sop/` 的鏡像（要用別的資料夾：`python -m rag.index <資料夾>`，這時索引會變成那個資料夾的鏡像）。
+
+#### 檢索
+
+```bash
+python -m rag.search "鑽針斷了怎麼辦"
+```
+
+預期：第一名是 DRL-001（`tests/integration/test_ollama_embedding.py` 也檢查這一點）。擁有者本機第一次用 `granite-embedding:278m` 跑的結果：前 3 名都是 DRL-001，但依序是「作業步驟」「名詞定義」「目的」，「異常處理」（Markdown 表格）沒有進前 3 名。章節排名屬於檢索品質，由 ticket 12 的評估（章節 Hit@k）量測與分析，不寫成測試。
+
+可選的過濾條件（D33），兩個一起用時要同時符合：
+
+```bash
+python -m rag.search "主軸溫度太高要怎麼處理" --process equipment --failure HDF --top-k 2
+```
+
+- `--process`：`drilling`、`equipment`、`quality`（`routing`、`plating`、`inspection` 保留給 ticket 22）
+- `--failure`：`TWF`、`HDF`、`PWF`、`OSF`、`RNF`、`GENERAL`，符合文件 `related_failures` 其中一個即可（過濾 `TWF` 不會自動包含標 `GENERAL` 的文件）
+- `--top-k`（預設 5）、`--min-score`（低於這個分數的段落不回傳；門檻由 ticket 12 校正，D33）、`--full`（印出整段，不截成一行）、`--chunking fixed`（查固定長度切塊的 collection）
+
+分數是餘弦相似度：-1～1，越大越相似。不同模型的分數高低不能互相比較，所以門檻要針對選定的模型校正。
+
+#### 不需要模型的等價驗證（假 embedding）
+
+`EMBEDDING_PROVIDER=fake` 改用「字元 n-gram 雜湊」的假 embedding：完全不需要 Ollama 與模型，字面越像分數越高，**分數沒有語意意義**，只用來驗證索引、冪等、刪除與過濾的流程（雲端截圖就是這樣跑的）。它有自己的 collection（`sop__heading__fake-ngram-512`），不會動到真實模型的索引。以下都是**實際輸出**（只需要 Qdrant：`docker compose --profile rag up -d qdrant`）。
+
+用一份複本示範，不動到 `data/sop/`：
+
+```bash
+rm -rf /tmp/sop-demo && cp -r data/sop /tmp/sop-demo
+```
+
+```bash
+EMBEDDING_PROVIDER=fake python -m rag.index /tmp/sop-demo
+```
+
+```
+SOP 索引：/tmp/sop-demo（5 份）→ collection sop__heading__fake-ngram-512
+切塊：heading（依 ## 章節，超過 500 字再細切，重疊約 80 字）
+embedding：fake-ngram-512（假 embedding：字元 n-gram 雜湊，分數沒有語意意義，只供測試與示範）
+  DRL-001  新增 11  更新 0  未變動 0  刪除 0
+  EQP-001  新增 10  更新 0  未變動 0  刪除 0
+  EQP-002  新增 9  更新 0  未變動 0  刪除 0
+  EQP-003  新增 10  更新 0  未變動 0  刪除 0
+  QA-001  新增 13  更新 0  未變動 0  刪除 0
+結果：新增 53、更新 0、未變動 0、刪除 0（collection 共 53 段）
+```
+
+（若之前跑過，先清掉這個 collection 才會看到「新增 53」：`curl -X DELETE http://127.0.0.1:6333/collections/sop__heading__fake-ngram-512`。）
+
+再跑一次，全部未變動：
+
+```bash
+EMBEDDING_PROVIDER=fake python -m rag.index /tmp/sop-demo | tail -1
+```
+
+```
+結果：新增 0、更新 0、未變動 53、刪除 0（collection 共 53 段）
+```
+
+改 DRL-001 異常處理表格的一列，只有那一段更新：
+
+```bash
+sed -i 's/| 孔壁粗糙、孔口毛邊增加 |/| 孔壁粗糙、孔口毛邊或釘頭增加 |/' /tmp/sop-demo/DRL-001.md
+```
+
+```bash
+EMBEDDING_PROVIDER=fake python -m rag.index /tmp/sop-demo | tail -6
+```
+
+```
+  DRL-001  新增 0  更新 1  未變動 10  刪除 0
+  EQP-001  新增 0  更新 0  未變動 10  刪除 0
+  EQP-002  新增 0  更新 0  未變動 9  刪除 0
+  EQP-003  新增 0  更新 0  未變動 10  刪除 0
+  QA-001  新增 0  更新 0  未變動 13  刪除 0
+結果：新增 0、更新 1、未變動 52、刪除 0（collection 共 53 段）
+```
+
+刪掉一份文件，它的 13 段從索引清除：
+
+```bash
+rm /tmp/sop-demo/QA-001.md
+```
+
+```bash
+EMBEDDING_PROVIDER=fake python -m rag.index /tmp/sop-demo | tail -2
+```
+
+```
+  QA-001  新增 0  更新 0  未變動 0  刪除 13
+結果：新增 0、更新 0、未變動 40、刪除 13（collection 共 40 段）
+```
+
+檢索加過濾：
+
+```bash
+EMBEDDING_PROVIDER=fake python -m rag.search "主軸溫度太高要怎麼處理" --process equipment --failure HDF --top-k 2
+```
+
+```
+問題：主軸溫度太高要怎麼處理（過濾：process=equipment、related_failure=HDF；前 2 段）
+collection：sop__heading__fake-ngram-512（分數為餘弦相似度，-1～1，越大越相似；假 embedding，分數沒有語意意義）
+1. 分數 0.2671  EQP-001 主軸散熱與冷卻系統點檢 > 異常處理  [EQP-001 第 9 段]
+   | 現象 | 可能原因 | 處置方式 | |---|---|---| | 溫度讀值跳動、溫差出現不合理的數字（例如負值） | 溫度感測器接觸不良或故障 | 以手持溫度計比對；確認為感測器問題時交設備工程師更換或校正；更換前的讀值不可用於判斷 | | 風險分數超過判定門檻，溫差小而且轉速低 | 散熱條件接近 HDF | …
+2. 分數 0.2565  EQP-001 主軸散熱與冷卻系統點檢 > 異常處理  [EQP-001 第 8 段]
+   | 現象 | 可能原因 | 處置方式 | |---|---|---| | 溫差小於 8.6 K 而且轉速低於 1,380 rpm | 散熱不良，已符合 HDF 條件 | 立即停機並上鎖掛牌；依停機檢查步驟檢查風扇、濾網、冷卻液與空調；修復並確認溫差回升後才復機；通報領班與設備工程師 | | 溫差逐漸縮小，但製程溫度沒有…
+```
+
+`[EQP-001 第 9 段]` 是這段在文件中的順序（從 1 起算）；表格第 8、9 段都以表頭開始，因為「異常處理」超過 500 字被細切了。過濾後沒有任何段落時會印出 `找不到符合條件的段落`（結束碼 0）；還沒建索引就檢索會提示先執行 `python -m rag.index`（結束碼 2）。
+
+示範完把假 embedding 的索引恢復成 `data/sop/`：`EMBEDDING_PROVIDER=fake python -m rag.index`（QA-001 的 13 段會重新新增，DRL-001 改過的那段會更新回來）。
+
+#### 停止與清理
+
+```bash
+docker compose --profile rag stop qdrant ollama
+```
+
+要連資料一起刪除（索引可以重建，模型要重新下載）：先查 volume 名稱（前綴是專案資料夾名稱），再刪除 `qdrant_data`、`ollama_models` 兩個：
+
+```bash
+docker compose --profile rag rm -f qdrant ollama && docker volume ls | grep -E 'qdrant_data|ollama_models'
+```
+
+```bash
+docker volume rm <上一步列出的兩個名稱>
+```
+
+> ⚠️ 不要用 `docker compose down -v`：它會連 MySQL 的 `mysql_data` 一起刪掉。
+
+### 14. 檢索評估與門檻校正
+
+用 20 題評估題組量出「哪個 embedding、哪種切塊」檢索得比較準，並校正 `search_sop` 的最低相似度門檻（D24、D25、D29、D33）。結果與結論寫在 [`docs/retrieval-eval.md`](docs/retrieval-eval.md)。
+
+| 指令 | 做什麼 |
+|---|---|
+| `python -m rag.evaluate --check` | 只檢查題組格式（不需要 Qdrant 與模型） |
+| `python -m rag.evaluate` | 建立／更新索引 → 每題對全部段落排序 → 比較表（Hit@1、Hit@3、MRR@5，含分題型小計與章節層級）、門檻建議、失敗清單；完整報告寫到 `reports/retrieval-eval-<時間>.md`（不進 git） |
+| `python -m rag.evaluate --update-doc docs/retrieval-eval.md` | 同上，並把結果寫進文件的兩行標記之間（假 embedding 的結果會被拒絕） |
+| `python -m rag.token_check` | 逐段問 Ollama 的 token 數，檢查有沒有段落超過模型上限（granite 512 token）而被默默截斷 |
+
+- **題組**：`data/eval/retrieval_questions.yaml`，20 題（直接 6、口語 6、現象 5、困難 3），標準答案是 `doc_id`（主要）加應命中的章節；另有 8 題與 SOP 無關的負例，只用來校正門檻。6 題口語題是 Claude 的初稿（`needs_owner_rewrite: true`），**要由擁有者改寫成現場的說法**後再跑一次。
+- **名次的算法**：取「第一個屬於正確文件的段落」的名次；同一文件多段只算第一段，其他文件的段落各佔一個名次（就是 `search_sop` 交給 LLM 的前 5 段）。MRR 只計前 5 名。
+- **門檻建議**：在保留至少 95% 正例（`--min-recall`）的門檻中選負例拒絕最多的，取它與下一個較低分數的中點，並四捨五入到不改變任何一題結果的最少位數。細節與理由見 `docs/retrieval-eval.md` 第 2 節。
+- **選項**：`--chunking heading fixed`（預設兩種都跑）、`--model <名稱> ...`（預設 `.env` 的 `EMBEDDING_MODEL`；`fake` 是假 embedding；可一次列多個模型並排比較）、`--in-memory`（用 Qdrant 記憶體模式，不需要 Qdrant 容器，每次重算 embedding）、`--top-k`（預設 5）、`--out <檔案>`。
+
+#### 題組檢查（不需要任何服務）
+
+```bash
+python -m rag.evaluate --check
+```
+
+實際輸出：
+
+```
+題組：data/eval/retrieval_questions.yaml
+  20 題：直接 6、口語 6、現象 5、困難 3（標準答案涵蓋 DRL-001、EQP-001、EQP-002、EQP-003、QA-001）
+  負例 8 題：off_topic 4、near_domain 4（只用於門檻校正，不計入指標）
+  口語題待擁有者改寫：6 題（needs_owner_rewrite: true）
+格式檢查通過
+```
+
+改寫口語題後，把該題的 `needs_owner_rewrite` 改成 `false`，「待擁有者改寫」的數字就會減少。題組有錯時會一次列出所有錯誤（結束碼 1）。
+
+#### 本機完整流程（真實模型；⚠️ 雲端未驗證）
+
+開發用的雲端環境無法下載任何 embedding 模型，以下用真實模型的步驟**都沒有在雲端跑過**，輸出的數字只能在本機得到。
+
+1. 啟動 Qdrant 與 Ollama，下載模型（第 13 步已做過就跳過）：
+
+   ```bash
+   docker compose --profile rag up -d
+   docker compose exec ollama ollama pull granite-embedding:278m
+   ```
+
+2. 檢查段落長度有沒有超過模型的 token 上限：
+
+   ```bash
+   python -m rag.token_check
+   ```
+
+   第一行應是 `token 檢查：granite-embedding:278m（Ollama），模型上限 512 token（/api/show 的 ...context_length）`，接著是兩種切塊各自的段數、最少／最多 token 與「超過上限 N 段」、最長的 5 段，最後一行是結論。若有段落超過上限，記進 `docs/retrieval-eval.md` 第 4 節。
+
+3. 跑評估（兩種切塊都會自動建立或更新索引，沿用第 13 步建好的索引）：
+
+   ```bash
+   python -m rag.evaluate
+   ```
+
+   畫面會印出比較表、分題型小計與門檻建議（格式跟下面假 embedding 的實際輸出相同，embedding 欄是 `granite-embedding:278m`，沒有「（假）」與警告），最後一行是報告檔的位置。失敗清單在報告檔裡。
+
+4. 讀比較表，選切塊方式；從「最低相似度門檻建議」表中取選定組合的「建議門檻」，填進 `.env`：
+
+   ```bash
+   SOP_MIN_SCORE=<建議門檻>
+   ```
+
+   這個值只對這個模型有效（ticket 15 的 `search_sop` 會讀它）。`.env.example` 刻意留空：雲端假 embedding 算出來的值沒有意義。
+
+5. 把結果寫進文件，再補上失敗案例分析與結論（第 5、6 節）：
+
+   ```bash
+   python -m rag.evaluate --update-doc docs/retrieval-eval.md
+   ```
+
+   只會改動 `<!-- retrieval-eval:start -->` 與 `<!-- retrieval-eval:end -->` 之間的內容。
+
+6. 改寫 6 題口語題（`data/eval/retrieval_questions.yaml`）後，重跑第 3～5 步，比較口語題小計的變化。
+
+**沒有先下載模型**時（雲端實際輸出，結束碼 2；`python -m rag.token_check` 也是同一行錯誤）：
+
+```
+評估 heading × granite-embedding:278m：建立／更新索引 sop__heading__granite-embedding-278m，20 題＋負例 8 題…
+錯誤：Ollama 沒有模型 granite-embedding:278m（model 'granite-embedding:278m' not found）。請先下載：docker compose exec ollama ollama pull granite-embedding:278m
+```
+
+#### 📍 D24／D40 檢查點
+
+看完真實數字後由擁有者決定（詳見 `docs/retrieval-eval.md` 第 7 節）：是否維持 `granite-embedding:278m`；是否破例把 arctic-embed2（基底權重源自 BAAI，ADR-001 預設不納入）當成只在本機量測的參考上限——要比較時只要多列一個模型：`python -m rag.evaluate --model granite-embedding:278m snowflake-arctic-embed2:568m`（先 `ollama pull`）；是否實作選做的 Voyage AI 對照（目前 `--model voyage:<模型>` 會回報「尚未實作」，需要的 API key 只能放環境變數）。
+
+#### 不需要模型的流程驗證（假 embedding）
+
+`EMBEDDING_PROVIDER=fake`（或 `--model fake`）改用字元 n-gram 雜湊的假 embedding：**分數與排名沒有語意意義**，只證明「建索引 → 評估 → 比較表 → 門檻 → 失敗清單」的流程能跑。以下是**實際輸出**（需要 Qdrant：`docker compose --profile rag up -d qdrant`；或加 `--in-memory` 完全不需要容器，結果相同）：
+
+```bash
+EMBEDDING_PROVIDER=fake python -m rag.evaluate --out reports/retrieval-eval-fake.md
+```
+
+```
+評估 heading × fake-ngram-512：建立／更新索引 sop__heading__fake-ngram-512，20 題＋負例 8 題…
+評估 fixed × fake-ngram-512：建立／更新索引 sop__fixed__fake-ngram-512，20 題＋負例 8 題…
+
+⚠️ 假 embedding（字元 n-gram 雜湊）：分數與排名沒有語意意義，只證明評估流程能跑；不可當成選模型、選切塊或定門檻的依據
+
+## 比較表（以 doc_id 為準）
+
+| 切塊 | embedding | 段數 | Hit@1 | Hit@3 | MRR@5 | 章節 Hit@1 | 章節 Hit@3 | 章節 MRR@5 |
+|---|---|---|---|---|---|---|---|---|
+| heading | fake-ngram-512（假） | 53 | 18/20（0.90） | 18/20（0.90） | 0.912 | 11/20（0.55） | 15/20（0.75） | 0.657 |
+| fixed | fake-ngram-512（假） | 35 | 18/20（0.90） | 18/20（0.90） | 0.922 | 13/20（0.65） | 17/20（0.85） | 0.764 |
+
+## 分題型小計（以 doc_id 為準）
+
+| 切塊 | embedding | 題型 | 題數 | Hit@1 | Hit@3 | MRR@5 |
+|---|---|---|---|---|---|---|
+| heading | fake-ngram-512（假） | 直接 | 6 | 6/6（1.00） | 6/6（1.00） | 1.000 |
+| heading | fake-ngram-512（假） | 口語 | 6 | 4/6（0.67） | 4/6（0.67） | 0.708 |
+| heading | fake-ngram-512（假） | 現象 | 5 | 5/5（1.00） | 5/5（1.00） | 1.000 |
+| heading | fake-ngram-512（假） | 困難 | 3 | 3/3（1.00） | 3/3（1.00） | 1.000 |
+| fixed | fake-ngram-512（假） | 直接 | 6 | 5/6（0.83） | 5/6（0.83） | 0.875 |
+| fixed | fake-ngram-512（假） | 口語 | 6 | 5/6（0.83） | 5/6（0.83） | 0.867 |
+| fixed | fake-ngram-512（假） | 現象 | 5 | 5/5（1.00） | 5/5（1.00） | 1.000 |
+| fixed | fake-ngram-512（假） | 困難 | 3 | 3/3（1.00） | 3/3（1.00） | 1.000 |
+
+## 最低相似度門檻建議（D33）
+
+規則（rag/calibration.py）：正例＝每題正確文件的最佳段落分數，負例＝每題負例的最高分；在保留至少 95% 正例的門檻中，選負例拒絕最多的，再取它與下一個較低分數的中點。段落分數 ≥ 門檻才回傳。建議門檻已四捨五入到「不改變任何一題結果」的最少位數，可直接填入 `.env` 的 `SOP_MIN_SCORE`（只對該模型有效）。
+
+| 切塊 | embedding | 建議門檻 | 正例保留 | 負例拒絕 | 正例分數（最低／中位數／最高） | 負例最高分（最低／中位數／最高） | 分佈 |
+|---|---|---|---|---|---|---|---|
+| heading | fake-ngram-512（假） | 0.23805 | 19/20 | 4/8 | 0.2380／0.3740／0.6506 | 0.1334／0.2410／0.3256 | 重疊 |
+| fixed | fake-ngram-512（假） | 0.26 | 19/20 | 6/8 | 0.2415／0.3465／0.5450 | 0.1374／0.2372／0.3306 | 重疊 |
+
+heading × fake-ngram-512（假）：失敗 2 題（正確文件沒有排第 1）
+fixed × fake-ngram-512（假）：失敗 2 題（正確文件沒有排第 1）
+完整報告（含失敗清單）：reports/retrieval-eval-fake.md
+```
+
+報告檔另有「被擋掉的正例／仍會通過的負例」與失敗清單，例如：
+
+```bash
+sed -n '/^## 失敗清單/,/^### fixed/p' reports/retrieval-eval-fake.md
+```
+
+```
+## 失敗清單（正確文件沒有排第 1 的題目）
+
+### heading × fake-ngram-512（假）：2 題
+
+- **C01**（口語）針又斷了啦，現在要先做什麼？
+  - 標準答案：DRL-001（異常處理）；正確文件第 4 名、應命中章節第 4 名；正確文件最高分 0.2381
+  - 實際前 3 名：1. 0.2617 EQP-003 > 異常處理；2. 0.2450 EQP-003 > 名詞定義；3. 0.2389 EQP-003 > 作業步驟
+- **C03**（口語）馬達好像沒力，板子切不太下去，怎麼辦？
+  - 標準答案：EQP-002（異常處理、作業步驟）；正確文件第 7 名（不在前 5 段）、應命中章節第 9 名（不在前 5 段）；正確文件最高分 0.2380
+  - 實際前 3 名：1. 0.3277 EQP-003 > 作業步驟；2. 0.2588 EQP-003 > 名詞定義；3. 0.2521 DRL-001 > 異常處理
+
+### fixed × fake-ngram-512（假）：2 題
+```
+
+假 embedding 在直接題、現象題表現好，是因為這些題目刻意沿用 SOP 的字（它只比對字元）；這**不代表**真實模型也會如此，也不能拿來比較兩種切塊。`--update-doc` 遇到假 embedding 會拒絕（結束碼 2），所以這些數字不會進入 `docs/retrieval-eval.md`。
+
+### 15. MCP server 與 Claude Desktop
 
 讓 LLM 直接查資料庫：在 Claude Desktop 問「3 號機最近一週的故障率是多少？」，Claude 自己寫 SELECT、呼叫 MCP 工具 `query_sql`，再根據結果回答。整個專案只有一份 MCP server（`python -m mcp_server`，D30），之後的預測工具（ticket 14）、SOP 檢索（ticket 15）都掛在同一份 server 上；MVP 用 stdio 傳輸，由 Claude Desktop 透過 `wsl` 指令啟動（D34）。
 
@@ -1111,7 +1623,9 @@ pytest
 
 - MySQL 沒啟動時，整合測試會**自動略過**，結尾的 `SKIPPED` 會寫出原因。
 - 只跑單元測試：`pytest tests/unit`
-- 標記 `ollama`、`claude` 的測試，在沒有設定 `OLLAMA_BASE_URL`、`ANTHROPIC_API_KEY` 時自動略過。
+- 標記 `ollama`、`qdrant`、`claude` 的測試，在沒有設定 `OLLAMA_BASE_URL`、`QDRANT_URL`、`ANTHROPIC_API_KEY` 時自動略過（`.env.example` 刻意把前兩個註解掉）。SOP 檢索的單元測試用 Qdrant 的記憶體模式與假 embedding，不需要任何容器。
+- 對真的 Qdrant 容器跑索引與過濾（用假 embedding，自己的暫時 collection，跑完刪除）：`QDRANT_URL=http://127.0.0.1:6333 pytest -m qdrant`
+- 對真的 Ollama 與模型（需先 `ollama pull`，**雲端未驗證**）：`OLLAMA_BASE_URL=http://127.0.0.1:11434 pytest -m ollama`。預期 5 passed：768 維、向量長度為 1、問「鑽針斷了怎麼辦」第一名是 DRL-001（章節排名由本票的評估量測，不在測試中斷言）、模型回報的輸入上限是 512 token、短句的 token 數在 1～20 之間（token 檢查）。
 
 **CI**：每次 push 和 PR，GitHub Actions 會啟動 MySQL 8.4、建立測試資料庫，再跑全部測試（`.github/workflows/tests.yml`）。CI 設定 `REQUIRE_INTEGRATION=1`：MySQL 起不來時直接失敗，不會因為全部略過而顯示綠燈。資料庫密碼在每次執行時隨機產生，不寫進 git。
 
@@ -1124,6 +1638,9 @@ pytest
 | [`docs/schema.md`](docs/schema.md) | 資料表設計、ER 圖、模擬欄位規則、冪等寫入、驗證與警告規則、預測紀錄 `prediction_logs` |
 | [`docs/sample-quality-report.json`](docs/sample-quality-report.json) | 真實檔第一次載入的完整品質報告（範例） |
 | [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果、模型選擇與門檻、最終測試集結果與解讀 |
+| [`docs/sop-format.md`](docs/sop-format.md) | SOP 文件格式：YAML 欄位、7 個章節、異常處理表格、數值來源，以及格式檢查器檢查什麼 |
+| [`docs/embedding-research.md`](docs/embedding-research.md) | embedding 模型查證（D24）：granite-embedding 的 Ollama 名稱、維度、授權、繁中支援；arctic-embed2 的基底權重；BAAI 與美國實體清單；Ollama `/api/embed` 格式 |
+| [`docs/retrieval-eval.md`](docs/retrieval-eval.md) | 檢索評估（D29）：題組、Hit@k／MRR 的算法、門檻校正規則；真實模型的比較表、門檻與結論（待擁有者本機執行） |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 
 ## 資料來源與引用

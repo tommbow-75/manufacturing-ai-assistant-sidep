@@ -1,0 +1,168 @@
+# 檢索評估題組（D29、ticket 12）。格式檢查：python -m rag.evaluate --check
+#
+# questions：20 題，計入 Hit@1、Hit@3、MRR。
+#   type：direct（直接，用文件用詞）6 題、colloquial（口語改寫）6 題、
+#         symptom（現象，只描述看到的狀況，不提故障代碼）5 題、hard（困難，相似文件容易混淆）3 題。
+#   doc_id：標準答案（主要），必須是 data/sop/ 裡的文件。
+#   sections：應命中的章節（次要指標），必須是 SOP 的 7 個固定章節之一（docs/sop-format.md）；
+#             可列多個，命中其中一個就算。
+#   needs_owner_rewrite：只用在口語題。true＝Claude 的初稿，待擁有者用現場實際的說法改寫；
+#                        改寫後改成 false（D29：口語題由擁有者改寫）。
+#   confused_with：只用在困難題，必填：最容易被誤認成答案的文件，失敗分析用。
+#   note：選填，出題理由。
+# negatives：與 SOP 無關的問題（至少 5 題），不計入指標，只用來校正 search_sop 的最低相似度門檻（D33）。
+#   kind：off_topic（跟工廠無關）或 near_domain（PCB 製造相關，但 5 份 SOP 沒有涵蓋）。
+#   注意：ticket 22 若新增 PLT-001（電鍍）或 AOI-001，near_domain 的電鍍、AOI 題會變成「有答案」，要移出負例。
+#
+# 題目依 5 份 SOP 草稿（status: draft）的內容出題；擁有者修改 SOP 後，要確認標準答案仍然正確。
+
+questions:
+  # --- 直接題：用文件裡的用詞 -------------------------------------------------------------
+  - id: D01
+    type: direct
+    question: 鑽孔中斷針、機台停止時，處置方式是什麼？
+    doc_id: DRL-001
+    sections: [異常處理]
+    note: 異常處理表第一列的現象原文
+  - id: D02
+    type: direct
+    question: 冷卻系統每班點檢要檢查哪些項目？
+    doc_id: EQP-001
+    sections: [作業步驟]
+  - id: D03
+    type: direct
+    question: 功率異常（PWF）的判定條件是什麼？功率怎麼計算？
+    doc_id: EQP-002
+    sections: [名詞定義, 作業步驟]
+  - id: D04
+    type: direct
+    question: 上鎖掛牌（LOTO）的步驟有哪些？
+    doc_id: EQP-003
+    sections: [作業步驟, 名詞定義]
+  - id: D05
+    type: direct
+    question: 管制圖失控時，OCAP 異常處置計畫的流程是什麼？
+    doc_id: QA-001
+    sections: [作業步驟]
+  - id: D06
+    type: direct
+    question: 過負荷（OSF）在 L、M、H 三種品質等級的門檻各是多少？
+    doc_id: DRL-001
+    sections: [名詞定義, 作業步驟]
+    note: EQP-003 的分流表也列了這三個門檻，但定義與預警值在 DRL-001
+
+  # --- 口語題：Claude 初稿，待擁有者改寫成現場實際的說法 --------------------------------------
+  - id: C01
+    type: colloquial
+    question: 針又斷了啦，現在要先做什麼？
+    doc_id: DRL-001
+    sections: [異常處理]
+    needs_owner_rewrite: true
+  - id: C02
+    type: colloquial
+    question: 機台摸起來好燙，是不是冷卻出問題？要檢查哪裡？
+    doc_id: EQP-001
+    sections: [作業步驟, 異常處理]
+    needs_owner_rewrite: true
+  - id: C03
+    type: colloquial
+    question: 馬達好像沒力，板子切不太下去，怎麼辦？
+    doc_id: EQP-002
+    sections: [異常處理, 作業步驟]
+    needs_owner_rewrite: true
+    note: 對應「功率低於 3,500 W（出力不足）」
+  - id: C04
+    type: colloquial
+    question: 修機器之前電源要怎麼鎖，才不會被別人開機？
+    doc_id: EQP-003
+    sections: [作業步驟, 名詞定義]
+    needs_owner_rewrite: true
+  - id: C05
+    type: colloquial
+    question: 管制圖有一個點跑到線外面，我要先通知誰？
+    doc_id: QA-001
+    sections: [作業步驟, 異常處理]
+    needs_owner_rewrite: true
+  - id: C06
+    type: colloquial
+    question: 新針裝上去以後，那個用了幾分鐘的數字要不要歸零？
+    doc_id: DRL-001
+    sections: [作業步驟, 異常處理]
+    needs_owner_rewrite: true
+
+  # --- 現象題：只描述看到的狀況，不提故障代碼 ------------------------------------------------
+  - id: S01
+    type: symptom
+    question: 孔壁變得粗糙，孔口的毛邊越來越多
+    doc_id: DRL-001
+    sections: [異常處理]
+  - id: S02
+    type: symptom
+    question: 冷卻風扇有異音，轉得比平常慢
+    doc_id: EQP-001
+    sections: [異常處理]
+  - id: S03
+    type: symptom
+    question: 扭力突然升高，但轉速沒有變
+    doc_id: EQP-002
+    sections: [異常處理]
+    note: DRL-001 也有「換針後扭力讀值仍偏高」，但現象不同
+  - id: S04
+    type: symptom
+    question: 機台沒有預警就停下來，溫度、轉速、扭力的讀值看起來都正常
+    doc_id: EQP-003
+    sections: [異常處理, 作業步驟]
+  - id: S05
+    type: symptom
+    question: 好幾台機台同時在管制圖上出現超出界限的點
+    doc_id: QA-001
+    sections: [異常處理]
+
+  # --- 困難題：相似文件容易混淆 -------------------------------------------------------------
+  - id: H01
+    type: hard
+    question: 主軸運轉時有異音，整台機台也在振動，該怎麼處理？
+    doc_id: EQP-003
+    sections: [異常處理]
+    confused_with: EQP-001
+    note: 通用文件 vs 專門文件：EQP-001 有「冷卻風扇異音」、EQP-001／EQP-002 的標題都有「主軸」
+  - id: H02
+    type: hard
+    question: 管制界限和規格界限有什麼不同？點在管制界限內、卻超出規格時要怎麼處理？
+    doc_id: QA-001
+    sections: [作業步驟, 異常處理]
+    confused_with: EQP-002
+    note: 兩份都談功率的管制界限與規格界限；EQP-002 的名詞定義寫「判讀方式見 QA-001」
+  - id: H03
+    type: hard
+    question: 功率超出規格時，現場要依什麼順序檢查？
+    doc_id: EQP-002
+    sections: [作業步驟]
+    confused_with: QA-001
+    note: QA-001 的 OCAP 流程也有「功率超限優先看 EQP-002」的分流步驟
+
+negatives:
+  - id: N01
+    kind: off_topic
+    question: 員工餐廳今天中午的菜單是什麼？
+  - id: N02
+    kind: off_topic
+    question: 特休假要怎麼申請？
+  - id: N03
+    kind: off_topic
+    question: 公司訪客 Wi-Fi 的密碼是多少？
+  - id: N04
+    kind: off_topic
+    question: 明天新竹會不會下雨？
+  - id: N05
+    kind: near_domain
+    question: 錫膏印刷的鋼板多久要清洗一次？
+  - id: N06
+    kind: near_domain
+    question: 電鍍槽的銅離子濃度要怎麼分析？
+  - id: N07
+    kind: near_domain
+    question: AOI 誤判太多，要怎麼調整檢查參數？
+  - id: N08
+    kind: near_domain
+    question: 下個月的生產排程什麼時候公布？
