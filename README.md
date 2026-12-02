@@ -1600,6 +1600,53 @@ which python              # venv 啟用時執行：venv 的 python，例如 /hom
 
 第一次呼叫工具時 Claude Desktop 會詢問是否允許。問完可以在 WSL 端 `tail -n 3 logs/query_sql.log` 看到 Claude 實際送出的 SQL。工具沒出現時，先看上表 Windows 端的日誌；常見原因是路徑或發行版名稱打錯，或 `.env` 缺唯讀帳號（server 仍會啟動，但每次呼叫都回 `The database is not configured for this tool: Missing required setting(s): ...`）。
 
+#### 預測工具：`predict_machine_risk` 與 `predict`（ticket 14）
+
+同一份 server 多兩個工具（D32），都透過預測 API 的 `/predict` 計分，**MCP server 本身不載入模型**：
+
+| 工具 | 回答的問題 | 做什麼 |
+|---|---|---|
+| `predict_machine_risk(machine_id, last_n=10)` | 「3 號機現在風險高嗎？」（查現況） | 用唯讀帳號撈該機台最新 `last_n` 筆讀值（機台 1–10、`last_n` 1–50），一次送 `/predict`，回傳最新一筆的機率與判定、最高的一筆、平均、超過門檻筆數、門檻、模型版本 |
+| `predict(readings)` | 「如果扭力 60 Nm、轉速 1300 rpm 會怎樣？」（假設分析） | 1–20 筆 LLM 給的讀值送 `/predict`，結果標示 `hypothetical: true`；6 個欄位缺一不可，缺了會指名缺哪個 |
+
+**事前準備**：預測 API 要在跑（第 8 步），MCP server 用 `.env` 的 `API_URL`（預設 `http://127.0.0.1:8000`）找它：
+
+```bash
+docker compose --profile api up -d
+```
+
+驗證（不用 Claude Desktop；只跑這兩個工具的呼叫）：
+
+```bash
+python -m mcp_server.demo predict_machine_risk predict
+```
+
+```
+[1] 3 號機現在風險高嗎？
+    predict_machine_risk({"machine_id": 3})
+    -> ok (0.1 s): Machine 3: newest reading (2026-10-07 ...) has failure probability 0.0xxx, below the threshold 0.xxxx; ...
+
+[2] 如果扭力 60 Nm、轉速 1300 rpm、刀具磨耗 200 分鐘會怎樣？（對照：扭力 40）
+    predict({"readings": [...]})
+    -> ok (0.1 s): hypothetical: failure probability 0.xxxx (>= threshold), 0.xxxx; threshold 0.xxxx
+
+[3] 擋：機台編號超出 1-10
+    -> isError (0.0 s): Error executing tool predict_machine_risk: 1 validation error ... machine_id Input should be less than or equal to 10 ...
+
+[4] 擋：只給扭力和轉速（缺欄位）
+    -> isError (0.0 s): Error executing tool predict: 3 validation errors ... readings.0.air_temp_k Field required ...
+```
+
+（數字依你的模型而定。）API 沒開時，[1]、[2] 會回 `The prediction API at http://127.0.0.1:8000 is not reachable ... Start it with docker compose --profile api up -d ...`。每次呼叫寫一行 JSON 到 `logs/predict_machine_risk.log`、`logs/predict.log`。
+
+**在 Claude Desktop 裡驗證**（改完程式要完全結束 Claude Desktop 再開，server 才會重新啟動）：
+
+- 「3 號機現在風險高嗎？」→ 應呼叫 `predict_machine_risk`，以最新一筆為主回答，並提到門檻。
+- 「如果扭力 60 Nm、轉速 1300 rpm 會怎樣？」→ 應呼叫 `predict`；其他欄位應該先用 `query_sql` 拿某台機器的最新讀值或問你，並說明假設了哪些值，回答時講明是假設。
+- 先 `docker compose stop api` 再問一次 → Claude 應轉述「預測 API 沒啟動」。
+
+注意：API 會把每次預測寫進 `prediction_logs`，**假設分析的讀值也會**，會算進 `/metrics` 的漂移視窗（已知代價，見 `docs/interview-notes.md` M3-5）。
+
 ## 測試
 
 測試分兩層：

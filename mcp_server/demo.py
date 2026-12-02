@@ -1,9 +1,13 @@
-"""python -m mcp_server.demo: call query_sql through a real MCP client, without Claude Desktop.
+"""python -m mcp_server.demo: call the MCP tools through a real MCP client, without Claude Desktop.
 
 Starts `python -m mcp_server` as a subprocess and talks to it over stdio with the same
 initialize handshake Claude Desktop uses, then sends the SQL an LLM would write for a few
-questions, followed by queries every layer of the defence must stop. Uses the settings in
-.env (the production database, read-only account).
+questions, followed by queries every layer of the defence must stop, and then the calls an
+LLM would make to the other tools. Uses the settings in .env (the production database,
+read-only account, API_URL).
+
+    python -m mcp_server.demo              # every tool
+    python -m mcp_server.demo query_sql    # only the calls of the named tool(s)
 """
 
 from __future__ import annotations
@@ -49,11 +53,25 @@ CASES: list[tuple[str, str]] = [
 ]
 
 
+_WHAT_IF = {"quality_type": "M", "air_temp_k": 300.0, "process_temp_k": 310.0,
+            "rotational_speed_rpm": 1300, "torque_nm": 60.0, "tool_wear_min": 200}
+
+# The other tools: (question, tool, arguments). Their results are printed as returned.
+TOOL_CASES: list[tuple[str, str, dict]] = [
+    ("3 號機現在風險高嗎？", "predict_machine_risk", {"machine_id": 3}),
+    ("如果扭力 60 Nm、轉速 1300 rpm、刀具磨耗 200 分鐘會怎樣？（對照：扭力 40）", "predict",
+     {"readings": [_WHAT_IF, {**_WHAT_IF, "torque_nm": 40.0}]}),
+    ("擋：機台編號超出 1-10", "predict_machine_risk", {"machine_id": 11}),
+    ("擋：只給扭力和轉速（缺欄位）", "predict",
+     {"readings": [{"quality_type": "M", "torque_nm": 60.0, "rotational_speed_rpm": 1300}]}),
+]
+
+
 def _shorten(text: str, limit: int = 150) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-async def run() -> None:
+async def run(only: set[str]) -> None:
     settings = load_mcp_settings()
     settings.log_dir.mkdir(parents=True, exist_ok=True)
     stderr_path = settings.log_dir / "demo_server_stderr.log"
@@ -69,7 +87,8 @@ async def run() -> None:
             print(f"MCP server: {info.name if info else '?'} (stdio, protocol {client.protocol_version})")
             for tool in tools:
                 print(f"  tool {tool.name}: {tool.description.splitlines()[0][:80]}... ({len(tool.description)} chars)")
-            for number, (question, sql) in enumerate(CASES, start=1):
+            cases = CASES if not only or "query_sql" in only else []
+            for number, (question, sql) in enumerate(cases, start=1):
                 print(f"\n[{number}] {question}")
                 print(f"    SQL: {_shorten(sql)}")
                 started = time.monotonic()
@@ -84,12 +103,37 @@ async def run() -> None:
                 shown = json.dumps(rows[:3], ensure_ascii=False) + (f" ... ({len(rows)} rows)" if len(rows) > 3 else "")
                 print(f"    -> ok ({seconds:.1f} s) columns={data['columns']}")
                 print(f"       rows={shown} row_count={data['row_count']} truncated={data['truncated']}")
-    log_file = settings.log_dir / "query_sql.log"
-    print(f"\nEvery call above is one JSON line in {log_file}; the server's stderr is in {stderr_path}.")
+            for number, (question, tool, args) in enumerate(TOOL_CASES, start=len(cases) + 1):
+                if only and tool not in only:
+                    continue
+                print(f"\n[{number}] {question}")
+                print(f"    {tool}({_shorten(json.dumps(args, ensure_ascii=False), 120)})")
+                started = time.monotonic()
+                result = await client.call_tool(tool, args)
+                seconds = time.monotonic() - started
+                text = "".join(block.text for block in result.content if block.type == "text")
+                status = "isError" if result.is_error else "ok"
+                print(f"    -> {status} ({seconds:.1f} s): {_shorten(_summary(result) or text, 400)}")
+    print(f"\nEvery call above is one JSON line in {settings.log_dir}/<tool>.log; "
+          f"the server's stderr is in {stderr_path}.")
+
+
+def _summary(result) -> str | None:
+    """The one-line summary of a successful tool result, when the tool gives one."""
+    data = result.structured_content or {}
+    if result.is_error or not data:
+        return None
+    if "summary" in data:
+        return data["summary"]
+    if "predictions" in data:
+        probs = ", ".join(f"{p['failure_probability']:.4f}{' (>= threshold)' if p['failure_predicted'] else ''}"
+                          for p in data["predictions"])
+        return f"hypothetical: failure probability {probs}; threshold {data['threshold']:.4f}"
+    return None
 
 
 def main() -> None:
-    anyio.run(run)
+    anyio.run(run, set(sys.argv[1:]))
 
 
 if __name__ == "__main__":

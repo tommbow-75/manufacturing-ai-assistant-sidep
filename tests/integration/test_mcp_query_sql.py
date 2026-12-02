@@ -77,10 +77,10 @@ def test_the_server_lists_query_sql_with_a_description_of_the_tables(settings):
     async def main():
         async with Client(create_server(settings)) as client:
             return (await client.list_tools()).tools
-    tools = anyio.run(main)
+    tools = {t.name: t for t in anyio.run(main)}
 
-    assert [t.name for t in tools] == ["query_sql"]
-    description = tools[0].description
+    assert "query_sql" in tools  # the other tools: test_mcp_predict_tools.py, test_mcp_search_sop.py
+    description = tools["query_sql"].description
     for expected in [
         "sensor_readings", "machines", "etl_runs", "prediction_logs",   # the four tables
         "SIMULATED", "ADR-003", "MAX(reading_ts)",                        # simulated columns, how to read "recent"
@@ -91,7 +91,7 @@ def test_the_server_lists_query_sql_with_a_description_of_the_tables(settings):
     ]:
         assert expected in description, expected
     assert "etl_rejects" in description  # named as *not* available, with the reason
-    assert tools[0].input_schema["required"] == ["sql"]
+    assert tools["query_sql"].input_schema["required"] == ["sql"]
 
 
 # --- results ----------------------------------------------------------------------------

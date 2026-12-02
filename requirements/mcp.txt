@@ -4,3 +4,7 @@
 # mcp 2.x: the server class is mcp.server.mcpserver.MCPServer (FastMCP in 1.x).
 mcp==2.3.0
 sqlglot==30.35.0
+# predict_machine_risk / predict call the prediction API (ticket 14); same pin as dashboard.txt.
+# predict validates its readings with api/schemas.py, so pydantic is pinned as in api.txt.
+httpx==0.28.1
+pydantic==2.13.5
