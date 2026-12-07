@@ -17,6 +17,10 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:?set MYSQL_DATABASE in .env}
       MYSQL_USER: ${MYSQL_USER:?set MYSQL_USER in .env}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      # Read-only account of the MCP tool query_sql, created by db/init/03_readonly_user.sh
+      # (ticket 13, D31). Only the mysql service gets these; the other services never need them.
+      MYSQL_READONLY_USER: ${MYSQL_READONLY_USER:?set MYSQL_READONLY_USER in .env}
+      MYSQL_READONLY_PASSWORD: ${MYSQL_READONLY_PASSWORD:?set MYSQL_READONLY_PASSWORD in .env}
       TZ: Asia/Taipei
     command:
       - --character-set-server=utf8mb4

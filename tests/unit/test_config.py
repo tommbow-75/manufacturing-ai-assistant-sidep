@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from common.config import MissingSettingError, load_mysql_root_settings, load_mysql_settings
@@ -216,3 +218,56 @@ def test_sop_min_score_outside_the_cosine_range_is_refused(bad):
 
     with pytest.raises(ValueError, match="SOP_MIN_SCORE must be a number between -1 and 1"):
         load_rag_settings({"SOP_MIN_SCORE": bad})
+
+
+# --- MCP server settings (ticket 13) ----------------------------------------------------
+
+READONLY_ENV = {**FULL_ENV, "MYSQL_READONLY_USER": "mcp_readonly", "MYSQL_READONLY_PASSWORD": "fake-ro"}
+
+
+def test_readonly_settings_use_the_readonly_account_on_the_application_database():
+    from common.config import load_mysql_readonly_settings
+
+    s = load_mysql_readonly_settings(READONLY_ENV)
+    assert (s.host, s.port, s.user, s.password, s.database) == (
+        "db.example", 3307, "mcp_readonly", "fake-ro", "factory",
+    )
+    assert load_mysql_readonly_settings(READONLY_ENV, test=True).database == "factory_test"
+
+
+def test_readonly_settings_never_fall_back_to_the_application_account():
+    from common.config import load_mysql_readonly_settings
+
+    with pytest.raises(MissingSettingError) as exc:
+        load_mysql_readonly_settings(FULL_ENV)
+    assert exc.value.names == ["MYSQL_READONLY_USER", "MYSQL_READONLY_PASSWORD"]
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_mcp_settings_log_to_the_project_logs_folder_by_default():
+    from common.config import load_mcp_settings
+
+    s = load_mcp_settings(READONLY_ENV)
+    assert s.readonly_db.user == "mcp_readonly"
+    assert s.unavailable_reason is None
+    assert s.log_dir == REPO_ROOT / "logs"
+
+
+def test_mcp_settings_resolve_a_relative_log_dir_against_the_project_root(tmp_path):
+    # Claude Desktop may start the server from any working directory.
+    from common.config import load_mcp_settings
+
+    assert load_mcp_settings({"MCP_LOG_DIR": "var/log"}).log_dir == REPO_ROOT / "var" / "log"
+    assert load_mcp_settings({"MCP_LOG_DIR": str(tmp_path)}).log_dir == tmp_path
+
+
+def test_mcp_settings_without_the_readonly_account_keep_the_reason_instead_of_failing():
+    # The server must still start under Claude Desktop, and the tool then explains what is missing.
+    from common.config import load_mcp_settings
+
+    s = load_mcp_settings(FULL_ENV)
+    assert s.readonly_db is None
+    assert "MYSQL_READONLY_USER" in s.unavailable_reason
+    assert "MYSQL_READONLY_PASSWORD" in s.unavailable_reason

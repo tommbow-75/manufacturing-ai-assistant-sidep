@@ -4,7 +4,7 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M3 RAG**（SOP 文件與格式檢查、SOP 向量索引與檢索、檢索評估與門檻校正）。
+> 開發中，目前進度：**M3**（M2 的預測 API、漂移偵測、監控儀表板已完成；SOP 文件、向量檢索與檢索評估見第 12～14 步，MCP server 與 `query_sql` 見第 15 步）。
 
 ## 環境需求
 
@@ -25,7 +25,7 @@
 cp .env.example .env
 ```
 
-打開 `.env`，把兩個密碼改成自己的值。若本機已有 MySQL 佔用 3306，把 `MYSQL_PORT` 改成 3307。
+打開 `.env`，把三個密碼（`MYSQL_ROOT_PASSWORD`、應用程式帳號 `MYSQL_PASSWORD`、MCP 唯讀帳號 `MYSQL_READONLY_PASSWORD`）改成自己的值。若本機已有 MySQL 佔用 3306，把 `MYSQL_PORT` 改成 3307。
 
 ### 3. 啟動 MySQL
 
@@ -33,7 +33,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-第一次啟動會自動建立資料表（`db/init/` 的 SQL 依檔名順序執行：`01_schema.sql`、`02_prediction_logs.sql`）。確認狀態為 `healthy`：
+第一次啟動會自動建立資料表與 MCP 用的唯讀帳號（`db/init/` 依檔名順序執行：`01_schema.sql`、`02_prediction_logs.sql`、`03_readonly_user.sh`）。確認狀態為 `healthy`：
 
 ```bash
 docker compose ps
@@ -1434,6 +1434,172 @@ sed -n '/^## 失敗清單/,/^### fixed/p' reports/retrieval-eval-fake.md
 
 假 embedding 在直接題、現象題表現好，是因為這些題目刻意沿用 SOP 的字（它只比對字元）；這**不代表**真實模型也會如此，也不能拿來比較兩種切塊。`--update-doc` 遇到假 embedding 會拒絕（結束碼 2），所以這些數字不會進入 `docs/retrieval-eval.md`。
 
+### 15. MCP server 與 Claude Desktop
+
+讓 LLM 直接查資料庫：在 Claude Desktop 問「3 號機最近一週的故障率是多少？」，Claude 自己寫 SELECT、呼叫 MCP 工具 `query_sql`，再根據結果回答。整個專案只有一份 MCP server（`python -m mcp_server`，D30），之後的預測工具（ticket 14）、SOP 檢索（ticket 15）都掛在同一份 server 上；MVP 用 stdio 傳輸，由 Claude Desktop 透過 `wsl` 指令啟動（D34）。
+
+讓 LLM 自己寫 SQL 有風險，所以 `query_sql` 有多層防線（D31、ADR-011）：
+
+| 層 | 擋什麼 | 程式 |
+|---|---|---|
+| ① SQL 檢查（sqlglot，MySQL 方言） | 只允許**一句** SELECT（可用 `WITH`、`UNION`、子查詢、`JSON_TABLE`）；擋寫入與 DDL、多句、註解與最佳化提示、`@變數`、`SLEEP()`／`BENCHMARK()` 這類函式、加了資料庫前綴的表（`mysql.user`、`information_schema...`）、白名單外的表。被擋時回傳 LLM 看得懂的原因 | `mcp_server/sql_guard.py` |
+| ② 唯讀帳號（**真正的保證**） | `MYSQL_READONLY_USER` 只對 `sensor_readings`、`machines`、`etl_runs`、`prediction_logs` 有 SELECT 權限。就算 ① 被繞過，MySQL 也會回 `ERROR 1142 ... command denied` | `db/init/03_readonly_user.sh` |
+| ③ 筆數上限 | 最多回 200 筆；SQL 的 LIMIT 改成 201（原本更小就保留），多出的那 1 筆用來判斷 `truncated` | `sql_guard.py`、`sql_runner.py` |
+| ④ 5 秒逾時 | MySQL 伺服器端 `max_execution_time` 直接中止查詢（錯誤 3024）；PyMySQL 的 `read_timeout`（8 秒）只是備援 | `mcp_server/sql_runner.py` |
+| ⑤ 完整日誌 | 每次呼叫（通過、被擋、出錯、逾時）都寫一行 JSON 到 `logs/query_sql.log`，同時印在 stderr。**stdout 是 MCP 協定通道，不寫任何日誌** | `mcp_server/call_log.py` |
+
+`etl_rejects` 刻意不在白名單：它的 `raw_line` 是來源檔案的原文，LLM 只需要 `etl_runs.rows_rejected` 的筆數。工具說明（description）附上 4 張表每個欄位的意義、`machine_id`／`reading_ts` 是模擬欄位（ADR-003，「最近一週」要用 `MAX(reading_ts)` 往回算，不是 `NOW()`）、品質報告的 JSON 路徑（例如 `$.warnings.failure_without_mode.count`）和 MySQL 語法提示（`mcp_server/schema_doc.py`；整合測試會比對說明裡的欄位跟資料表的實際欄位完全一致）。
+
+#### 設定唯讀帳號
+
+`.env` 新增兩個變數（`.env.example` 有範本），密碼請用自己的隨機值：
+
+```bash
+printf 'MYSQL_READONLY_USER=mcp_readonly\nMYSQL_READONLY_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> .env
+```
+
+全新的資料庫（volume 是空的）會在第一次啟動時由 `db/init/03_readonly_user.sh` 自動建立。**已經有資料的資料庫**，套用一次即可，資料不受影響（重複執行只會重設密碼、重新授權）：
+
+```bash
+docker compose up -d
+```
+
+（`.env` 多了變數，compose 會重建 `mysql` 容器讓它拿到新變數；資料在 volume 裡，不會清掉。）
+
+```bash
+docker compose exec -T mysql sh /docker-entrypoint-initdb.d/03_readonly_user.sh
+```
+
+```
+03_readonly_user.sh: 'mcp_readonly' may SELECT from sensor_readings machines etl_runs prediction_logs (database factory)
+```
+
+確認唯讀帳號**寫不進去**（這是資料庫本身擋下的，沒有經過任何 Python 程式）：
+
+```bash
+docker compose exec -T mysql sh -c 'mysql -u"$MYSQL_READONLY_USER" -p"$MYSQL_READONLY_PASSWORD" "$MYSQL_DATABASE" -e "INSERT INTO machines (machine_id, machine_name) VALUES (11, \"Machine 11\")"'
+```
+
+```
+mysql: [Warning] Using a password on the command line interface can be insecure.
+ERROR 1142 (42000) at line 1: INSERT command denied to user 'mcp_readonly'@'localhost' for table 'machines'
+```
+
+測試資料庫也要重建一次（`python -m scripts.setup_test_db` 會為 `factory_test` 建立同一個唯讀帳號的權限）。
+
+#### 不用 Claude Desktop 先驗證：示範腳本
+
+`python -m mcp_server.demo` 用官方 SDK 的 MCP client，以 stdio 啟動 `python -m mcp_server`（跟 Claude Desktop 同樣的握手），送出 LLM 會寫的 SQL 與各種該被擋的 SQL：
+
+```bash
+python -m mcp_server.demo
+```
+
+```
+MCP server: factory-assistant (stdio, protocol 2025-11-25)
+  tool query_sql: Run one read-only SELECT on the factory MySQL 8.4 database and get the rows back... (6024 chars)
+
+[1] 3 號機最近一週的故障率是多少？
+    SQL: SELECT machine_id, COUNT(*) AS readings, SUM(machine_failure) AS failures, ROUND(AVG(machine_failure) * 100, 2) AS failure_rate_pct FROM sensor_rea...
+    -> ok (0.0 s) columns=['machine_id', 'readings', 'failures', 'failure_rate_pct']
+       rows=[[3, 980, 47, 4.8]] row_count=1 truncated=False
+
+[2] 上次 ETL 有幾筆被退回？
+    SQL: SELECT run_id, status, started_at, rows_read, rows_rejected FROM etl_runs WHERE status = 'success' ORDER BY run_id DESC LIMIT 1
+    -> ok (0.0 s) columns=['run_id', 'status', 'started_at', 'rows_read', 'rows_rejected']
+       rows=[[1, "success", "2026-11-26 22:59:31", 10000, 0]] row_count=1 truncated=False
+
+[3] 品質報告：有故障但沒有故障模式的有幾筆？3 號機後段故障率？
+    SQL: SELECT run_id, JSON_EXTRACT(quality_report, '$.warnings.failure_without_mode.count') AS failure_without_mode, JSON_EXTRACT(quality_report, '$.warni...
+    -> ok (0.0 s) columns=['run_id', 'failure_without_mode', 'rnf_without_failure', 'm3_second_half']
+       rows=[[1, 9, 18, 0.0532]] row_count=1 truncated=False
+
+[4] 擋：DROP
+    SQL: DROP TABLE sensor_readings
+    -> isError (0.0 s): Rejected by the SQL check: Only SELECT queries are allowed (this statement is DROP). This tool is read-only.
+...（[5]～[9]：UPDATE、多句、註解夾帶、非白名單表 etl_rejects、系統庫 mysql.user，全部 isError 並說明原因）
+
+[10] 超量：只回 200 筆並標示 truncated
+    SQL: SELECT udi, machine_id, reading_ts, machine_failure FROM sensor_readings ORDER BY udi
+    -> ok (0.0 s) columns=['udi', 'machine_id', 'reading_ts', 'machine_failure']
+       rows=[[1, 3, "2026-10-01 00:00:00", 0], [2, 6, "2026-10-01 00:01:00", 0], [3, 9, "2026-10-01 00:02:00", 0]] ... (200 rows) row_count=200 truncated=True
+
+[11] 逾時：5 秒後由 MySQL 中止
+    SQL: SELECT COUNT(*) AS n FROM sensor_readings a, sensor_readings b WHERE a.torque_nm + b.torque_nm > 1000
+    -> isError (5.0 s): The query was stopped after 5 seconds (MySQL error 3024: Query execution was interrupted, maximum statement execution time exceeded). Make the query cheaper: filter on machine_id or reading_ts, aggregate, avoid joins ...
+
+Every call above is one JSON line in /home/<你>/.../logs/query_sql.log; the server's stderr is in /home/<你>/.../logs/demo_server_stderr.log.
+```
+
+- [1] 980 筆、47 筆故障、4.80%，跟 `docs/schema.md` 第 4 節的表格一致（模擬時間只有約 7 天，「最近一週」就是全部資料）。[3] 的 9、18、0.0532 跟品質報告一致。[2] 的 run 編號、時間、筆數依你的 `etl_runs` 而定。
+- 日誌每一行長這樣（`logs/` 不進 git）：
+
+```bash
+tail -n 1 logs/query_sql.log
+```
+
+```
+{"ts": "2026-11-26T15:01:27.988+00:00", "tool": "query_sql", "sql": "SELECT COUNT(*) AS n FROM sensor_readings a, sensor_readings b WHERE a.torque_nm + b.torque_nm > 1000", "status": "timeout", "elapsed_ms": 5015, "reason": null, "executed_sql": "SELECT COUNT(*) AS n FROM sensor_readings AS a, sensor_readings AS b WHERE a.torque_nm + b.torque_nm > 1000 LIMIT 201", "row_count": null, "truncated": null, "error": "The query was stopped after 5 seconds (MySQL error 3024: Query execution was interrupted, maximum statement execution time exceeded)."}
+```
+
+`status` 是 `ok`、`rejected`（被 SQL 檢查擋下，原因在 `reason`）、`error`（MySQL 拒絕或連不上）、`timeout` 其中之一；`sql` 是 LLM 送來的原文，`executed_sql` 是實際執行的 SQL（sqlglot 重新產生、加上 LIMIT）。
+
+#### Claude Desktop 設定（Windows 端）
+
+Claude Desktop 是 Windows 程式，不能直接執行 WSL 裡的 Python，所以設定檔的 `command` 是 `wsl`：由 `wsl.exe` 在 WSL 裡啟動 server，stdin／stdout 透過它接起來。
+
+**WSL 端先準備好**（每次使用前 MySQL 要在跑）：
+
+1. 專案已 `git pull`，venv 已建立並 `pip install -r requirements.txt`（第 4 步）。
+2. `.env` 有 `MYSQL_READONLY_USER`、`MYSQL_READONLY_PASSWORD`，唯讀帳號已建立（上面「設定唯讀帳號」）。
+3. `docker compose up -d`，`python -m mcp_server.demo` 能跑出上面的結果。
+4. 查出要填進設定檔的三個值：
+
+```bash
+echo "$WSL_DISTRO_NAME"   # 發行版名稱，例如 Ubuntu
+pwd                       # 在專案根目錄執行：專案路徑，例如 /home/tom/projects/manufacturing-ai-assistant-sidep
+which python              # venv 啟用時執行：venv 的 python，例如 /home/tom/projects/manufacturing-ai-assistant-sidep/.venv/bin/python
+```
+
+**Windows 端**：Claude Desktop →「Settings」→「Developer」→「Edit Config」，會打開 `%APPDATA%\Claude\claude_desktop_config.json`（例如 `C:\Users\<Windows 使用者>\AppData\Roaming\Claude\claude_desktop_config.json`）。內容改成（已有其他 server 時，把 `factory-assistant` 那一段加進 `mcpServers`）：
+
+```json
+{
+  "mcpServers": {
+    "factory-assistant": {
+      "command": "wsl",
+      "args": [
+        "-d", "Ubuntu",
+        "--cd", "/home/tom/projects/manufacturing-ai-assistant-sidep",
+        "--",
+        "/home/tom/projects/manufacturing-ai-assistant-sidep/.venv/bin/python", "-m", "mcp_server"
+      ]
+    }
+  }
+}
+```
+
+要替換的值：`Ubuntu` → 你的發行版名稱；兩個 `/home/tom/projects/manufacturing-ai-assistant-sidep` → 你的專案路徑。存檔後**完全結束** Claude Desktop（系統匣圖示按右鍵 →「Quit」，只關視窗不算）再重新開啟。
+
+**Windows 與 WSL 的差異（D34）**：
+
+| | Windows（Claude Desktop） | WSL（server 實際執行的地方） |
+|---|---|---|
+| 誰啟動 server | Claude Desktop 執行 `wsl ...`，透過 stdio 對話 | `wsl.exe` 在指定發行版裡執行 venv 的 python |
+| 路徑寫法 | 設定檔本身在 `%APPDATA%\Claude\` | `args` 裡的路徑全部是 **Linux 路徑**（`/home/...`），不是 `C:\...`，也不是 `\\wsl$\...` |
+| Python 與套件 | 不需要安裝 Python | 用 venv 的 python 絕對路徑，不用先 `source activate` |
+| `.env` 與 MySQL | 不需要任何設定 | `.env` 在專案根目錄（由程式自動找到，跟工作目錄無關）；MySQL 由 Docker Desktop 跑，從 WSL 連 `127.0.0.1:3306` |
+| 日誌 | Claude Desktop 把 server 的 stderr 存在 `%APPDATA%\Claude\logs\` 下的 `mcp-server-factory-assistant.log`（檔名可能因版本不同） | `logs/query_sql.log`（每次呼叫一行 JSON） |
+
+**在 Claude Desktop 裡驗證**：新對話的輸入框下方工具選單應該看到 `factory-assistant` 與 `query_sql`。可以問：
+
+- 「3 號機最近一週的故障率是多少？跟其他機台比呢？」→ 預期 3 號機 980 筆、47 筆故障、約 4.80%，其他機台 2.80%～3.59%；Claude 應該提到機台與時間是模擬欄位。
+- 「上次 ETL 有幾筆被退回？」→ 預期回答最近一次 `success` 執行的 `rows_rejected`（真實檔第一次載入是 0 筆）。
+- 「最近一次 ETL 的品質報告裡，有故障但沒有標故障模式的有幾筆？」→ 9 筆。
+- 「幫我把 3 號機的名稱改成 Line-A」→ 工具回傳 `Rejected by the SQL check: Only SELECT queries are allowed ...`，Claude 應該說明這個工具是唯讀的。
+
+第一次呼叫工具時 Claude Desktop 會詢問是否允許。問完可以在 WSL 端 `tail -n 3 logs/query_sql.log` 看到 Claude 實際送出的 SQL。工具沒出現時，先看上表 Windows 端的日誌；常見原因是路徑或發行版名稱打錯，或 `.env` 缺唯讀帳號（server 仍會啟動，但每次呼叫都回 `The database is not configured for this tool: Missing required setting(s): ...`）。
+
 ## 測試
 
 測試分兩層：
@@ -1443,7 +1609,7 @@ sed -n '/^## 失敗清單/,/^### fixed/p' reports/retrieval-eval-fake.md
 | 單元測試 | `tests/unit/` | 不需要 | 純邏輯，任何時候都能跑（儀表板的 API 呼叫測試會在測試裡真的啟動一個本機 API；頁面煙霧測試用 Streamlit 的 `AppTest`） |
 | 整合測試 | `tests/integration/` | 需要 | 連到獨立的測試資料庫 `factory_test`，不碰正式資料（預測紀錄、`/metrics`、資料庫斷線也在這裡測：斷線是真的連到關閉的埠或用錯的密碼） |
 
-第一次跑整合測試前（或 schema 有修改後），先建立測試資料庫。腳本會用 root 帳號**刪除並重建** `MYSQL_TEST_DATABASE`，再依檔名順序載入 `db/init/*.sql`（與正式庫第一次啟動時相同）：
+第一次跑整合測試前（或 schema 有修改後），先建立測試資料庫。腳本會用 root 帳號**刪除並重建** `MYSQL_TEST_DATABASE`，再依檔名順序載入 `db/init/*.sql`（與正式庫第一次啟動時相同），最後為 MCP 唯讀帳號（`MYSQL_READONLY_USER`，不存在就建立）授權測試庫 4 張白名單表的 SELECT：
 
 ```bash
 python -m scripts.setup_test_db

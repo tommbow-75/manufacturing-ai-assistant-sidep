@@ -1,0 +1,6 @@
+# MCP server (python -m mcp_server): everything in core.txt (PyMySQL, python-dotenv), plus
+# the official MCP Python SDK and the SQL parser query_sql checks statements with.
+-r core.txt
+# mcp 2.x: the server class is mcp.server.mcpserver.MCPServer (FastMCP in 1.x).
+mcp==2.3.0
+sqlglot==30.35.0

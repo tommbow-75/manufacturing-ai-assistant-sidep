@@ -291,6 +291,8 @@ docker compose exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$
 
 這跟 D10（`etl_runs` 加 `quality_report` 欄位，當時資料庫是空的，直接改 `01_schema.sql`）的差別：那時沒有資料要保護；現在擁有者的正式庫已經有資料，所以「新表放新檔、可重複執行」，不要求 `down -v`。
 
+**唯讀帳號（ticket 13，D31、ADR-011）**：`db/init/03_readonly_user.sh` 在 `01`、`02` 之後執行，建立 MCP 工具 `query_sql` 用的唯讀帳號 `MYSQL_READONLY_USER`：只對 `sensor_readings`、`machines`、`etl_runs`、`prediction_logs` 有 SELECT，**不含 `etl_rejects`**（`raw_line` 是來源檔案原文）。密碼只來自環境變數。已經有資料的資料庫套用方式見 README 第 12 步（`docker compose exec -T mysql sh /docker-entrypoint-initdb.d/03_readonly_user.sh`，可重複執行）；測試資料庫由 `python -m scripts.setup_test_db` 授權。新增資料表時要一併決定唯讀帳號能不能讀：能讀就同時更新 `mcp_server/sql_guard.py` 的 `ALLOWED_TABLES`、這支腳本的 `READONLY_TABLES` 和 `mcp_server/schema_doc.py` 的欄位說明（單元與整合測試會比對三者與實際資料表）。
+
 ## 8. 驗證規則
 
 程式：`etl/validate.py`（`RowValidator().check(一列原始值)` → 通過時回傳清洗後的值，否則回傳**所有**錯誤原因）。每次執行建立一個驗證器，因為「重複 udi」要跨列判斷。新增規則只改這個模組，載入流程不用動。

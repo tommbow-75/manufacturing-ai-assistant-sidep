@@ -233,3 +233,6 @@ models/*
 # Qdrant data: compose keeps it in the qdrant_data volume; this catches a bind-mounted
 # folder (docker run -v ./qdrant_storage:/qdrant/storage), which must never be committed.
 qdrant_storage/
+
+# MCP server call logs (logs/query_sql.log ...), written at run time
+logs/

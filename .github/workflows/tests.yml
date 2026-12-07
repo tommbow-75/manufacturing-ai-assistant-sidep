@@ -13,6 +13,8 @@ jobs:
       MYSQL_DATABASE: factory
       MYSQL_TEST_DATABASE: factory_test
       MYSQL_USER: etl_user
+      # Read-only account of query_sql; python -m scripts.setup_test_db creates it (ticket 13).
+      MYSQL_READONLY_USER: mcp_readonly
       # Fail instead of skip when MySQL is missing: CI must really run the integration tests.
       REQUIRE_INTEGRATION: "1"
     steps:
@@ -26,7 +28,7 @@ jobs:
       # Passwords are generated per run and masked in the logs, so none is committed to git.
       - name: Generate throwaway MySQL passwords
         run: |
-          for name in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD; do
+          for name in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD MYSQL_READONLY_PASSWORD; do
             value="$(openssl rand -hex 16)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"

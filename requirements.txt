@@ -1,9 +1,11 @@
-# Everything for local development and CI: the API, ETL, dashboard and RAG packages, plus
-# the test tools. The container images install only their part: requirements/core.txt (ETL,
-# training), requirements/api.txt (prediction API) or requirements/dashboard.txt
-# (monitoring dashboard); requirements/rag.txt holds the SOP checker and the vector search.
+# Everything for local development and CI: the API, ETL, dashboard, RAG and MCP server
+# packages, plus the test tools. The container images install only their part:
+# requirements/core.txt (ETL, training), requirements/api.txt (prediction API) or
+# requirements/dashboard.txt (monitoring dashboard); requirements/rag.txt holds the SOP
+# checker and the vector search, requirements/mcp.txt the MCP server (python -m mcp_server).
 # Pinned versions (D8).
 -r requirements/api.txt
 -r requirements/dashboard.txt
 -r requirements/rag.txt
+-r requirements/mcp.txt
 pytest==9.2.0
