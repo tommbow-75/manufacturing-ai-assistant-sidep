@@ -1026,7 +1026,9 @@ SOP 格式檢查：tests/fixtures/sop（8 份）
 - **embedding**（D24，暫定）：IBM `granite-embedding:278m`（多語言、768 維），經 Ollama 在本機執行。**一定要寫 `:278m`**：`granite-embedding`（＝`:latest`）是 30M 的純英文模型。查證過程與 arctic-embed2 不納入的理由見 [`docs/embedding-research.md`](docs/embedding-research.md)。
 - **向量庫**（D23）：Qdrant，一個「切塊方式 × 模型」一個 collection（例如 `sop__heading__granite-embedding-278m`），不同模型的向量不會混在一起。
 
-設定都在 `.env`，全部有預設值：`EMBEDDING_PROVIDER`（`ollama`／`fake`）、`EMBEDDING_MODEL`、`QDRANT_URL`（預設 `http://127.0.0.1:6333`）、`OLLAMA_BASE_URL`（預設 `http://127.0.0.1:11434`）。D24／D40 檢查點換模型時只改 `EMBEDDING_MODEL`，再跑一次 `python -m rag.index`（會建立新的 collection，舊的保留）。
+設定都在 `.env`，全部有預設值：`EMBEDDING_PROVIDER`（`ollama`／`fake`）、`EMBEDDING_MODEL`、`QDRANT_URL`（預設 `http://127.0.0.1:6333`）、`OLLAMA_BASE_URL`（預設 `http://127.0.0.1:11434`）、`SOP_CHUNKING`（`fixed`／`heading`，預設 `fixed`）。
+
+> **切塊方式的預設值已改成 `fixed`**（ticket 16）：ticket 12 用 `granite-embedding:278m` 評估，fixed 的 doc Hit@1 是 0.80、章節 Hit@1 是 0.65，heading 分別是 0.70 和 0.50（[`docs/retrieval-eval.md`](docs/retrieval-eval.md) 第 6 節）。`rag.index`、`rag.search` 沒加 `--chunking` 時，以及 MCP 的 `search_sop`，都用 `SOP_CHUNKING` 指定的索引。本節下面的範例輸出是改預設之前錄的（heading），加 `--chunking heading` 可以重現。D24／D40 檢查點換模型時只改 `EMBEDDING_MODEL`，再跑一次 `python -m rag.index`（會建立新的 collection，舊的保留）。
 
 #### 啟動 Qdrant 與 Ollama
 
@@ -1655,7 +1657,7 @@ python -m mcp_server.demo predict_machine_risk predict
 
 **事前準備**：
 
-1. Qdrant、Ollama 在跑，索引已建立（第 13 步）：`docker compose --profile rag up -d`、`python -m rag.index`。
+1. Qdrant、Ollama 在跑，索引已建立（第 13 步）：`docker compose --profile rag up -d`、`python -m rag.index`（用 `SOP_CHUNKING` 指定的切塊方式，預設 `fixed`；`search_sop` 也查同一個索引）。
 2. `.env` 的 `SOP_MIN_SCORE` 填入第 14 步 `python -m rag.evaluate` 對**目前模型**建議的門檻。留空時工具仍可用，但永遠回傳 5 段，並在結果裡附警告。
 
 驗證（不用 Claude Desktop）：

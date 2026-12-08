@@ -14,6 +14,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 
+from common.config import load_rag_settings
 from rag.chunking import CHUNKERS
 from rag.embedding import EmbeddingError, FakeEmbedder
 from rag.store import DEFAULT_TOP_K, SopIndex, VectorStoreError, open_index
@@ -29,9 +30,16 @@ def main(argv: Sequence[str] | None = None,
     parser.add_argument("--failure", help="TWF / HDF / PWF / OSF / RNF / GENERAL")
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
     parser.add_argument("--min-score", type=float, help="drop hits below this cosine score")
-    parser.add_argument("--chunking", choices=list(CHUNKERS), default="heading")
+    parser.add_argument("--chunking", choices=list(CHUNKERS),
+                        help="chunking method (default: SOP_CHUNKING in .env, else fixed)")
     parser.add_argument("--full", action="store_true", help="print whole chunks, not one line each")
     args = parser.parse_args(argv)
+    if args.chunking is None:
+        try:
+            args.chunking = load_rag_settings().sop_chunking
+        except ValueError as exc:
+            print(f"錯誤：{exc}", file=sys.stderr)
+            return 2
 
     filters = [f"process={args.process}" if args.process else "",
                f"related_failure={args.failure}" if args.failure else "",

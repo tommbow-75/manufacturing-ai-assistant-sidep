@@ -2,7 +2,7 @@
 
 **Branch:** chore/v0.3.6-mvp-release
 **Blocked by:** 09 Streamlit 監控儀表板、14 MCP 預測工具、15 MCP search_sop 工具
-**Status:** todo
+**Status:** doing
 **學習目標:** 跨工具 Agent 問答的端到端驗收，以及「讓陌生人跑得起來」的文件工程。
 
 **What to build:** 在 Claude Desktop 問「3 號機良率下降，可能是什麼原因？」，Claude 會組合 `query_sql`、`predict_machine_risk`、`search_sop`，給出有資料根據、引用 SOP 的回答。README 讓陌生人在乾淨環境照著跑完整條流程：架構圖、各元件啟動步驟、模擬欄位聲明。公開前由 Claude 列出所有 commit 供擁有者檢查，加上 MIT 授權（D42）。

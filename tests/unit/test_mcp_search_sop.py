@@ -286,3 +286,26 @@ def test_invalid_rag_settings_are_reported_by_the_tool(tmp_path):
                            rag_unavailable_reason="SOP_MIN_SCORE must be a number between -1 and 1")
     result = search(settings, {"question": QUESTION}, factory=lambda: pytest.fail("must not open the index"))
     assert result.is_error and "SOP_MIN_SCORE must be a number" in text_of(result)
+
+
+def test_without_a_factory_it_opens_the_index_of_sop_chunking(tmp_path, monkeypatch, index):
+    # ticket 16: SOP_CHUNKING picks the collection (fixed won the evaluation of ticket 12)
+    opened = []
+
+    def fake_open_index(rag, *, chunking):
+        opened.append((rag.qdrant_url, chunking))
+        return index
+
+    monkeypatch.setattr("mcp_server.search_sop.open_index", fake_open_index)
+    rag = RagSettings(qdrant_url="http://qdrant.test", embedding_provider="fake", embedding_model="unused",
+                      ollama_base_url="http://ollama.test", sop_min_score=-1.0, sop_chunking="fixed")
+    settings = McpSettings(readonly_db=None, unavailable_reason="x", log_dir=tmp_path / "logs", rag=rag)
+
+    async def main():
+        async with Client(create_server(settings)) as client:
+            return await client.call_tool("search_sop", {"question": QUESTION})
+    result = anyio.run(main)
+
+    assert opened == [("http://qdrant.test", "fixed")]
+    assert result.structured_content["index"] == index.collection
+    assert log_records(settings)[-1]["index"] == index.collection

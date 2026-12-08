@@ -288,3 +288,14 @@ def test_mcp_settings_carry_the_sop_search_settings_or_why_they_are_invalid():
 
     bad = load_mcp_settings({"SOP_MIN_SCORE": "high"})  # the server still starts; search_sop explains
     assert bad.rag is None and "SOP_MIN_SCORE" in bad.rag_unavailable_reason
+
+
+def test_sop_chunking_defaults_to_fixed_and_must_be_a_known_method():
+    from common.config import CHUNKING_METHODS, load_rag_settings
+    from rag.chunking import CHUNKERS
+
+    assert set(CHUNKING_METHODS) == set(CHUNKERS)  # config cannot import rag: kept in step here
+    assert load_rag_settings({}).sop_chunking == "fixed"
+    assert load_rag_settings({"SOP_CHUNKING": " Heading "}).sop_chunking == "heading"
+    with pytest.raises(ValueError, match="SOP_CHUNKING must be one of fixed, heading, got 'paragraph'"):
+        load_rag_settings({"SOP_CHUNKING": "paragraph"})
