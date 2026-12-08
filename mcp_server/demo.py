@@ -64,6 +64,10 @@ TOOL_CASES: list[tuple[str, str, dict]] = [
     ("擋：機台編號超出 1-10", "predict_machine_risk", {"machine_id": 11}),
     ("擋：只給扭力和轉速（缺欄位）", "predict",
      {"readings": [{"quality_type": "M", "torque_nm": 60.0, "rotational_speed_rpm": 1300}]}),
+    ("鑽孔斷針該怎麼處理？", "search_sop", {"question": "鑽孔斷針該怎麼處理？"}),
+    ("主軸過熱要做什麼？（只看 HDF 相關的 SOP）", "search_sop",
+     {"question": "主軸過熱要做什麼？", "related_failure": "HDF"}),
+    ("與 SOP 無關：員工餐廳今天的午餐是什麼？", "search_sop", {"question": "員工餐廳今天的午餐是什麼？"}),
 ]
 
 
@@ -125,6 +129,12 @@ def _summary(result) -> str | None:
         return None
     if "summary" in data:
         return data["summary"]
+    if "results" in data:
+        if not data["found"]:
+            return f"found 0 (min_score {data['min_score']}): {data['message']}"
+        hits = "; ".join(f"{r['cite_as']} {r['score']:.4f}" for r in data["results"])
+        warn = f" WARNING: {' '.join(data['warnings'])}" if data.get("warnings") else ""
+        return f"found {data['found']} (min_score {data['min_score']}): {hits}{warn}"
     if "predictions" in data:
         probs = ", ".join(f"{p['failure_probability']:.4f}{' (>= threshold)' if p['failure_predicted'] else ''}"
                           for p in data["predictions"])

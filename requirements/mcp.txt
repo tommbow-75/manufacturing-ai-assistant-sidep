@@ -8,3 +8,5 @@ sqlglot==30.35.0
 # predict validates its readings with api/schemas.py, so pydantic is pinned as in api.txt.
 httpx==0.28.1
 pydantic==2.13.5
+# search_sop (ticket 15) searches the SOP index: Qdrant client, embedding client, SOP loader.
+-r rag.txt

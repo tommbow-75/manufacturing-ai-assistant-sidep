@@ -1647,6 +1647,42 @@ python -m mcp_server.demo predict_machine_risk predict
 
 注意：API 會把每次預測寫進 `prediction_logs`，**假設分析的讀值也會**，會算進 `/metrics` 的漂移視窗（已知代價，見 `docs/interview-notes.md` M3-5）。
 
+#### SOP 檢索工具：`search_sop`（ticket 15）
+
+在 Claude Desktop 問「鑽孔斷針該怎麼處理？」，Claude 呼叫 `search_sop`，拿到最多 5 段 SOP 原文，每段附 `doc_id`、章節路徑、相似度分數，回答時引用出處（例如「依 DRL-001〈異常處理〉…」）。可選 `process`（drilling、equipment、quality…）與 `related_failure`（TWF、HDF、PWF、OSF、RNF、GENERAL）過濾（D33）。
+
+**「不知道就說不知道」**：向量檢索永遠會回傳最近的 5 段，問「員工餐廳午餐吃什麼」也會拿到 5 段 SOP。所以分數低於 `.env` 的 `SOP_MIN_SCORE`（第 14 步用評估題組校正出來的門檻）的段落會被丟掉；全部被丟掉時工具回傳 `found: 0` 和「找不到足夠相關的段落」，工具說明也要求 Claude 這時直接說 SOP 沒有涵蓋，**不要用一般知識冒充 SOP**。
+
+**事前準備**：
+
+1. Qdrant、Ollama 在跑，索引已建立（第 13 步）：`docker compose --profile rag up -d`、`python -m rag.index`。
+2. `.env` 的 `SOP_MIN_SCORE` 填入第 14 步 `python -m rag.evaluate` 對**目前模型**建議的門檻。留空時工具仍可用，但永遠回傳 5 段，並在結果裡附警告。
+
+驗證（不用 Claude Desktop）：
+
+```bash
+python -m mcp_server.demo search_sop
+```
+
+```
+[5] 鑽孔斷針該怎麼處理？
+    search_sop({"question": "鑽孔斷針該怎麼處理？"})
+    -> ok (0.3 s): found 5 (min_score 0.xx): DRL-001〈異常處理〉0.7xxx; ...
+
+[6] 主軸過熱要做什麼？（只看 HDF 相關的 SOP）
+    -> ok (...): found N (min_score 0.xx): EQP-...〈異常處理〉0.xxxx; ...
+
+[7] 與 SOP 無關：員工餐廳今天的午餐是什麼？
+    -> ok (...): found 0 (min_score 0.xx): 找不到足夠相關的段落: no SOP passage scored at least 0.xx. ...
+```
+
+（分數與筆數依模型與門檻而定；[7] 應該是 `found 0`，不是的話門檻可能太低或沒填。）Qdrant 或 Ollama 沒開時回傳 `SOP search failed: 無法連線到 Qdrant（...）。請先啟動：docker compose --profile rag up -d`；索引沒建時回傳要執行 `python -m rag.index`。每次呼叫寫一行 JSON 到 `logs/search_sop.log`（問題、過濾條件、門檻、命中的 `doc_id`／章節／分數）。
+
+**在 Claude Desktop 裡驗證**：
+
+- 「鑽孔斷針該怎麼處理？」→ 應呼叫 `search_sop`，步驟引用 `DRL-001` 與章節。
+- 「公司的請假流程是什麼？」→ 應回答 SOP 沒有涵蓋，而不是編一套流程。
+
 ## 測試
 
 測試分兩層：

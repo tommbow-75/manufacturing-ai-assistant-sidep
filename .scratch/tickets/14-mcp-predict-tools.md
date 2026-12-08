@@ -12,3 +12,4 @@
 - [x] 撈資料使用 13 號票建立的唯讀帳號
 - [x] 測試以假 API 驗證工具行為，含 API 斷線情境
 - [x] 面試筆記補上本模組的設計取捨與 3 個追問
+- [x] Claude Desktop 驗收（2026-12-08 擁有者回報：`predict_machine_risk`、`predict` 在 Claude Desktop 測試通過）

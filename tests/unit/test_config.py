@@ -278,3 +278,13 @@ def test_mcp_settings_find_the_prediction_api_like_the_dashboard():
 
     assert load_mcp_settings({}).api_url == "http://127.0.0.1:8000"
     assert load_mcp_settings({"API_URL": " http://api:8000/ "}).api_url == "http://api:8000"
+
+
+def test_mcp_settings_carry_the_sop_search_settings_or_why_they_are_invalid():
+    from common.config import load_mcp_settings
+
+    s = load_mcp_settings({"SOP_MIN_SCORE": "0.62", "EMBEDDING_PROVIDER": "fake"})
+    assert (s.rag.sop_min_score, s.rag.embedding_provider, s.rag_unavailable_reason) == (0.62, "fake", None)
+
+    bad = load_mcp_settings({"SOP_MIN_SCORE": "high"})  # the server still starts; search_sop explains
+    assert bad.rag is None and "SOP_MIN_SCORE" in bad.rag_unavailable_reason
