@@ -7,9 +7,11 @@
 
 **What to build:** 在 Claude Desktop 問「3 號機良率下降，可能是什麼原因？」，Claude 會組合 `query_sql`、`predict_machine_risk`、`search_sop`，給出有資料根據、引用 SOP 的回答。README 讓陌生人在乾淨環境照著跑完整條流程：架構圖、各元件啟動步驟、模擬欄位聲明。公開前由 Claude 列出所有 commit 供擁有者檢查，加上 MIT 授權（D42）。
 
-- [ ] 跨工具問答成功，保存對話逐字稿或截圖
-- [ ] README：架構圖、從零開始的啟動步驟（資料下載 → ETL → 訓練 → API → 索引 → MCP）、模擬欄位聲明
-- [ ] 所有測試通過、CI 綠燈
-- [ ] 公開前檢查：列出全部 commit 紀錄與敏感資訊掃描結果，由擁有者確認；加入 MIT 授權
-- [ ] 面試筆記：MVP 整體架構的設計取捨與 3 個追問
+- [ ] 跨工具問答成功，保存對話逐字稿或截圖（準備完成：server `INSTRUCTIONS` 加上跨工具診斷的建議順序、`python -m mcp_server.demo cross`、`docs/demo/README.md` 的逐字稿範本與檢核表；待擁有者：在 Claude Desktop 問「3 號機良率下降，可能是什麼原因？」，把逐字稿或截圖存進 `docs/demo/`）
+- [x] README：架構圖、從零開始的啟動步驟（資料下載 → ETL → 訓練 → API → 索引 → MCP）、模擬欄位聲明（README 開頭：Mermaid 架構圖、元件表、「從零開始：完整流程總覽」表、模擬欄位聲明；第 15 步新增〈跨工具問答〉）
+- [ ] 所有測試通過、CI 綠燈（雲端單元測試全部通過；整合測試由 CI 執行，待開 PR 後確認）
+- [ ] 公開前檢查：列出全部 commit 紀錄與敏感資訊掃描結果，由擁有者確認；加入 MIT 授權（MIT `LICENSE` 已加入；掃描報告已交給擁有者：程式與歷史中沒有秘密，需決定 commit 作者 email 的處理方式；待擁有者確認）
+- [x] 面試筆記：MVP 整體架構的設計取捨與 3 個追問（`docs/interview-notes.md` M3-7）
 - [ ] 10–16 全部完成時：打 tag `m3-mvp`
+
+**備註（ticket 16）：** 依 ticket 12 的評估（`granite-embedding:278m`），切塊方式改成 fixed：新增 `SOP_CHUNKING`（預設 fixed），`search_sop`、`rag.index`、`rag.search` 都依它選索引。擁有者本機要跑一次 `python -m rag.index` 建立 fixed 索引。
