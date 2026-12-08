@@ -24,6 +24,7 @@ def main() -> None:
     else:
         db = settings.readonly_db
         log.info("query_sql uses %s@%s:%s/%s; call log in %s", db.user, db.host, db.port, db.database, settings.log_dir)
+    log.info("predict_machine_risk / predict call the prediction API at %s", settings.api_url)
     create_server(settings).run("stdio")
 
 

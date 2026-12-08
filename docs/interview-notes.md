@@ -1103,3 +1103,59 @@ sqlglot 是「應用程式猜 MySQL 會怎麼解讀這段文字」，猜錯就�
 - **欄位層級的白名單**：目前是表層級。若要藏掉某些欄位（例如 `source_file` 的路徑），可以建 view 只露出需要的欄位，再只對 view 授權；或用 MySQL 的欄位權限 `GRANT SELECT (col1, col2) ON t`。
 - **日誌放資料庫還是檔案**：選檔案（JSON lines），因為唯讀帳號本來就不能寫資料庫，另開可寫帳號只為了日誌會破壞「這個 server 只能讀」的保證；M4 的對話紀錄會放 MongoDB（D37）。
 - **MCP 的 tool annotations**：`query_sql` 宣告 `readOnlyHint: true`、`destructiveHint: false`，client 可以據此決定要不要每次詢問使用者；但這只是「宣告」，跟 sqlglot 一樣不是保證。
+
+## M3-5 MCP 預測工具（查現況 vs 假設分析）
+
+同一份 MCP server 再掛兩個工具（D32）：`predict_machine_risk(machine_id, last_n)` 用**唯讀帳號**撈該機台最新 `last_n` 筆讀值（預設 10、上限 50），一次送進預測 API 的 `/predict`，回傳風險摘要（最新一筆的機率與判定、最高的一筆、平均、超過門檻的筆數、門檻、模型版本、涵蓋期間）；`predict(readings)` 收 LLM 給的 1～20 筆假設讀值，一樣送 `/predict`，結果標示 `hypothetical: true`。兩者都**不在 MCP server 內載入模型**。程式：`mcp_server/machine_readings.py`（固定 SQL＋參數綁定撈讀值）、`predict_api.py`（`/predict` 的 client，把連不上、503、422 翻成 LLM 看得懂的話）、`predict_tools.py`（兩個工具＋日誌）。
+
+### 設計取捨（白話）
+
+- **拆成兩個工具，而不是一個 `predict(machine_id=None, readings=None)`**：LLM 是靠「工具名稱＋說明」選工具的。「查 3 號機現在的狀況」跟「如果扭力 60 會怎樣」輸入不同、意義也不同；假設分析的結果**絕不能**被講成機台的真實狀態。拆開之後：選擇是明確的（日誌裡看得出 LLM 選了哪個）、說明可以各自寫「什麼時候不要用我」（`Do NOT use it for hypothetical values`），結果也各自標示（`hypothetical: true`、`note`）。代價是工具變多（共 4 個），每多一個工具 LLM 的選擇負擔就多一點，所以說明要寫清楚分界。
+- **透過 `/predict`，不在 MCP server 載入模型**（D32）：只有一個地方載模型（API），換模型只要 `ml.select`＋重啟 API；預測一律寫進 `prediction_logs`，監控（`/metrics`）看得到所有預測；MCP server 也不用裝 scikit-learn 的特定版本（ADR-008：模型只在同版本 scikit-learn 載得起來）。代價是多一跳 HTTP、API 沒開時工具不能用——所以連不上時要回一段 LLM 能轉述的話：「預測 API 連不上，請用 `docker compose --profile api up -d` 啟動」。
+- **參數限制寫在函式簽名，交給 SDK 驗證**：`machine_id: Annotated[int, Field(ge=1, le=10)]`、`last_n ≤ 50`、`readings` 直接用 API 的 `Reading` 模型（`api/schemas.py`）。SDK 會把它轉成 LLM 看到的 JSON Schema（`minimum`／`maximum`／`required`／`enum`），呼叫時也用同一份定義驗證，違規的呼叫根本進不到我的程式，錯誤訊息會指名欄位（`readings.0.tool_wear_min Field required`）。好處：**一份定義，三個用途**（給 LLM 看的說明、執行前的驗證、跟 API 的契約）；用 API 自己的 `Reading` 也保證「MCP 接受的 = API 接受的」，拼錯欄位（`torque`）會被拒絕而不是悄悄丟掉。代價：MCP server 依賴 `api.schemas`（只是 pydantic 定義，不載模型）。
+- **缺欄位時說清楚，而不是幫忙補值**：使用者常只說「扭力 60、轉速 1300」。工具不自己補（補什麼值都是在替使用者做假設，而且會被當成工具的結論），而是在說明裡教 LLM：其他欄位用該機台最新一筆（先 `query_sql`）或問使用者，**回答時說出假設了哪些值**。
+- **撈讀值用固定 SQL＋參數綁定**：跟 `query_sql` 不同，這裡的 SQL 是寫死的，LLM 只能給 `machine_id`、`last_n` 兩個已驗證過的整數，沒有注入空間；仍然用唯讀帳號（最小權限）和 5 秒逾時。
+- **摘要以「最新一筆」為主，附趨勢**：「現在風險高嗎？」問的是現況，所以 `latest` 是主角；但單一筆會跳動，所以附 `max`、平均、超過門檻筆數，讓 LLM 能說「最新一筆 0.12 低於門檻，但最近 10 筆有 2 筆超過」。也提醒 LLM：門檻是成本法（漏報代價 = 誤報 10 倍），偏低、會多抓，「超過」代表該去檢查，不代表一定會壞。
+- **已知代價：假設分析也會寫進 `prediction_logs`，影響漂移指標**：API 對每個呼叫都記錄（D21），它分不出讀值是真的還是假設的。`predict(扭力 60)` 問多了，`/metrics` 的 PSI 會被這些人造讀值拉高，看起來像「漂移」。MVP 先接受（量少、儀表板也有同樣的重複計分），並記在這裡；正解是 API 加一個來源欄位（`source: "what_if"`），`/metrics` 只算真實流量。
+- **測試用假 API**：`httpx.MockTransport` 在記憶體裡扮演 `/predict`（機率 = 扭力 / 100，方便手算），API 斷線用「傳輸層丟出 `ConnectError`」模擬，跟真實的連線被拒走同一條程式路徑；撈讀值換成假函式。真的撈讀值另有 MySQL 整合測試。
+
+### 可能的追問
+
+**Q1. 為什麼不讓 LLM 直接用 `query_sql` 撈讀值、再呼叫 `predict`？兩步就能做到，何必多一個 `predict_machine_risk`？**
+可以，但每次都要 LLM 寫對 SQL（欄位要剛好是模型要的 6 個、單位不能錯、排序要對）、再把幾十個數字原封不動抄進下一個呼叫——步驟越多越容易出錯，也越耗 token。「某台機器現在風險如何」是最常見的問題，值得一個專用工具：輸入只有兩個整數、結果已經整理成摘要。`query_sql`＋`predict` 的組合仍然保留給長尾問題（例如「拿 3 號機最新一筆，只把刀具磨耗改成 220 試試」）。這是「高頻問題做專用工具、長尾問題給通用工具」的同一個原則（M3-4 的 C 方案）。
+
+**Q2. 工具的參數驗證放在 MCP 這層，API 那邊也有驗證，不是重複嗎？**
+是刻意的兩層，而且用的是**同一份定義**（`api.schemas.Reading`），所以不會不一致。MCP 這層的價值是：錯誤更早、更便宜（不用打 HTTP），而且這些限制會出現在 LLM 看到的 JSON Schema 裡，LLM 一開始就比較不會給錯。API 那層是給所有 client 的保證（儀表板、n8n、未來的 client 不一定經過 MCP）。另外有些限制只屬於 MCP：`machine_id` 1–10、`last_n ≤ 50`、假設分析最多 20 筆——API 不知道「機台」，它的批次上限 1000 是給批次計分用的，對 LLM 太大。
+
+**Q3. API 沒開、或模型沒載入時，工具怎麼處理？為什麼不直接丟例外？**
+所有失敗都變成 `isError: true` 的結果＋一段可轉述的文字：連不上 →「預測 API 在 http://127.0.0.1:8000 連不上，可能沒啟動，請執行 `docker compose --profile api up -d`」；503 →「沒有可用的模型，先跑 `ml.train`／`ml.select`」；機台沒資料 →「ETL 跑過了嗎？」。丟例外的話 SDK 也會包成錯誤，但訊息是 Python 的 traceback 字串，LLM 只能說「發生錯誤」；可讀的原因讓 LLM 能告訴使用者下一步怎麼做，或改用其他工具（例如改用 `query_sql` 回答歷史故障率）。每次呼叫（成功或失敗）也寫一行 JSON 到 `logs/<工具名>.log`。
+
+### 觀念深入：工具介面設計——LLM 怎麼「選」工具 📌
+
+**白話**：LLM 看不到你的程式碼，它只看到每個工具的**名稱、說明、參數的 JSON Schema**。選哪個工具、填什麼參數，完全取決於這三樣東西寫得好不好。所以工具介面不是給人看的 API 文件，而是**寫給 LLM 的使用說明書**。
+
+**類比**：工具箱裡有兩把長得很像的扳手，一把量現在的扭力（量測），一把是設定扭力的模擬器（假設）。如果只貼一張標籤「扭力工具」，新人一定會拿錯。好的做法是：兩把分開放、標籤寫清楚「量現在的用這把，**不要**拿來模擬」、模擬器的讀數上印「模擬值」。
+
+**本專案的三個手法**：
+
+| 手法 | 在哪裡 | 效果 |
+|---|---|---|
+| 用名稱和說明劃分界線，**包含「什麼時候不要用」** | `predict_machine_risk` 說明：`Do NOT use it for hypothetical values ... that is the predict tool`；`predict` 說明反過來指回去 | 兩個工具互相指路，邊界問題（「3 號機如果扭力變 60 呢？」）LLM 知道要先查再假設 |
+| 參數限制放進 Schema | `minimum: 1, maximum: 10`、`required: [...]`、`enum: ["L","M","H"]`、`additionalProperties: false` | LLM 呼叫前就看得到；違規時錯誤指名欄位，LLM 會自己修正再呼叫 |
+| 結果自帶「怎麼解讀」 | `summary`、`hypothetical: true`、`note`（模擬欄位）、門檻的意義 | LLM 轉述時不容易講錯（不把假設講成現況、不把「超過門檻」講成「一定會壞」） |
+
+**常見誤解**：「工具越通用越好（一個 `predict` 包山包海）」——對人類工程師也許是，對 LLM 不是。參數彼此互斥的「萬用工具」（`machine_id` 和 `readings` 二選一）會讓 LLM 更常填錯；**一個工具一個意圖**比較好選。但也不能切太碎：工具多了，說明都塞進上下文，選擇也變難。本專案 4 個工具各對應一種問題：查資料（`query_sql`）、看現況（`predict_machine_risk`）、做假設（`predict`）、查 SOP（`search_sop`）。
+
+### 自我檢查題
+
+1. 使用者問「3 號機如果把刀具磨耗換新（0 分鐘），風險會降多少？」LLM 應該怎麼用這幾個工具？
+   答：先 `predict_machine_risk(3)`（或 `query_sql` 拿最新一筆）得到現況與最新讀值，再把最新讀值的 `tool_wear_min` 改成 0，用 `predict` 算假設值，最後比較兩個機率，並說明後者是假設。這正是兩個工具互相指路的用意。
+2. 為什麼 `machine_id` 的範圍檢查要放在 Schema，而不是在函式裡 `if not 1 <= machine_id <= 10: return error`？
+   答：兩者都能擋，但放在 Schema 裡 LLM **呼叫之前**就看得到 `minimum`／`maximum`，比較不會填錯；也少一段要測試的程式。函式內檢查只有在 LLM 已經填錯之後才發揮作用。
+3. `predict` 收到的讀值寫進 `prediction_logs`，會造成什麼問題？要怎麼修？
+   答：人造的假設讀值會混進漂移指標的視窗，PSI 可能因此升高、誤報漂移。修法：API 增加來源標記（例如 `source` 欄位或 header），`/metrics` 只算真實流量；或假設分析走不記錄的端點。MVP 先接受並記錄這個代價。
+
+### 延伸（自己要能講）
+- **工具結果的大小**：`last_n` 上限 50，加上每筆只回 4 個欄位（udi、時間、機率、判定），避免結果塞爆 LLM 的上下文；完整讀值只放最新一筆。
+- **`readOnlyHint`**：兩個工具都宣告唯讀（對使用者的資料沒有副作用）；嚴格來說 API 會寫一筆預測紀錄，這屬於系統自己的監控紀錄。
+- **快取**：同一台機器短時間內被問多次，可以像儀表板一樣快取幾分鐘；目前資料是靜態的模擬資料，MVP 不做。

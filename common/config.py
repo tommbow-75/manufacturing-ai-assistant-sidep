@@ -202,15 +202,23 @@ def _min_score(env: Mapping[str, str]) -> float | None:
 
 @dataclass(frozen=True)
 class McpSettings:
-    # Account query_sql runs with. None: the server still starts (Claude Desktop shows a
-    # server that fails to start with little detail) and the tool answers with the reason.
+    # Account query_sql and predict_machine_risk read with. None: the server still starts
+    # (Claude Desktop shows a server that fails to start with little detail) and the tools
+    # answer with the reason.
     readonly_db: MySQLSettings | None
     unavailable_reason: str | None
     log_dir: Path  # one <tool>.log file per tool, JSON lines
+    # Prediction API both predict tools call (ticket 14, D32); no trailing slash.
+    api_url: str = DEFAULT_API_URL
+    # Qdrant, embedding model and SOP_MIN_SCORE of search_sop (ticket 15). None: the tool
+    # answers with rag_unavailable_reason (a bad EMBEDDING_PROVIDER or SOP_MIN_SCORE).
+    rag: RagSettings | None = None
+    rag_unavailable_reason: str | None = None
 
 
 def load_mcp_settings(env: Mapping[str, str] | None = None) -> McpSettings:
-    """Settings for the MCP server (ticket 13). Only the read-only account is needed."""
+    """Settings for the MCP server (tickets 13-15). Nothing is required to start: a tool
+    whose settings are missing or invalid answers every call with the reason."""
     env = _environment(env)
     try:
         db, reason = load_mysql_readonly_settings(env), None
@@ -219,7 +227,15 @@ def load_mcp_settings(env: Mapping[str, str] | None = None) -> McpSettings:
     log_dir = Path(env.get("MCP_LOG_DIR", "").strip() or DEFAULT_MCP_LOG_DIR)
     if not log_dir.is_absolute():
         log_dir = PROJECT_ROOT / log_dir
-    return McpSettings(readonly_db=db, unavailable_reason=reason, log_dir=log_dir)
+    try:
+        rag, rag_reason = load_rag_settings(env), None
+    except ValueError as exc:
+        rag, rag_reason = None, str(exc)
+    return McpSettings(
+        readonly_db=db, unavailable_reason=reason, log_dir=log_dir,
+        api_url=(env.get("API_URL", "").strip() or DEFAULT_API_URL).rstrip("/"),
+        rag=rag, rag_unavailable_reason=rag_reason,
+    )
 
 
 def _environment(env: Mapping[str, str] | None) -> Mapping[str, str]:

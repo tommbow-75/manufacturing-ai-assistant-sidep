@@ -271,3 +271,10 @@ def test_mcp_settings_without_the_readonly_account_keep_the_reason_instead_of_fa
     assert s.readonly_db is None
     assert "MYSQL_READONLY_USER" in s.unavailable_reason
     assert "MYSQL_READONLY_PASSWORD" in s.unavailable_reason
+
+
+def test_mcp_settings_find_the_prediction_api_like_the_dashboard():
+    from common.config import load_mcp_settings
+
+    assert load_mcp_settings({}).api_url == "http://127.0.0.1:8000"
+    assert load_mcp_settings({"API_URL": " http://api:8000/ "}).api_url == "http://api:8000"
