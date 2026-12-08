@@ -235,7 +235,7 @@
 
 以下是設計時默認、但尚未驗證的事實，實作到相關模組時要確認：
 
-1. **Claude Desktop**：擁有者已安裝或願意安裝，而且免費方案可以使用本機的 MCP server（D30）。
+1. **Claude Desktop**：擁有者已安裝或願意安裝，而且免費方案可以使用本機的 MCP server（D30）。✅ 已確認（2026-12-07，ticket 13：擁有者在 Claude Desktop 透過 `wsl` 以 stdio 啟動 MCP server，`query_sql` 測試通過）。
 2. **AI4I 的授權和引用格式**：CC BY 4.0 尚待擁有者在 UCI 頁面確認（`docs/data-sources.md`）。
 3. **標記不一致的實際筆數**：目前是憑印象，以第一次執行 ETL 的品質報告為準（D18）。
 4. **家用電腦的系統記憶體大小**：還不知道。所有服務加上 LLM 同時跑時，可能需要調整 compose profiles 的分組。
