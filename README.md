@@ -1725,6 +1725,7 @@ pytest
 | [`docs/embedding-research.md`](docs/embedding-research.md) | embedding 模型查證（D24）：granite-embedding 的 Ollama 名稱、維度、授權、繁中支援；arctic-embed2 的基底權重；BAAI 與美國實體清單；Ollama `/api/embed` 格式 |
 | [`docs/retrieval-eval.md`](docs/retrieval-eval.md) | 檢索評估（D29）：題組、Hit@k／MRR 的算法、門檻校正規則；真實模型的比較表、門檻與結論（待擁有者本機執行） |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
+| [`docs/tutorials/14-16-mcp-tools-and-mvp.md`](docs/tutorials/14-16-mcp-tools-and-mvp.md) | 教學（作業票 14–16）：MCP 預測工具的介面設計、`search_sop` 的「不知道就說不知道」、MVP 跨工具問答與 README 驗收導讀 |
 
 ## 資料來源與引用
 
