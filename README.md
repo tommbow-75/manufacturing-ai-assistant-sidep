@@ -1816,6 +1816,7 @@ pytest
 | [`docs/retrieval-eval.md`](docs/retrieval-eval.md) | 檢索評估（D29）：題組、Hit@k／MRR 的算法、門檻校正規則；`granite-embedding:278m` 的比較表與結論（fixed 切塊、門檻 0.60） |
 | [`docs/design-tree.md`](docs/design-tree.md)、[`docs/adr/`](docs/adr/) | 設計決策 D1–D42 與重大決策紀錄（ADR） |
 | [`docs/demo/`](docs/demo/) | MVP 跨工具問答的對話逐字稿與截圖 |
+| [`.scratch/tickets/`](.scratch/tickets/) | 開發過程的作業票（垂直切分的 25 張票、相依圖、驗收條件）與驗收截圖 `evidence/`。保留下來當作開發紀錄，不是執行專案需要的檔案 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 
 ## 資料來源與引用

@@ -10,8 +10,8 @@
 - [x] 跨工具問答成功，保存對話逐字稿或截圖（2026-12-10 擁有者在 Claude Desktop 問「3 號機良率下降，可能是什麼原因？」，逐字稿與檢核在 `docs/demo/cross-tool-qa.md`：第 1 輪達成 4／5 點，目前風險要追問才補上；追問的 SOP 引用有一處把兩列條件混在一起，已記錄）
 - [x] README：架構圖、從零開始的啟動步驟（資料下載 → ETL → 訓練 → API → 索引 → MCP）、模擬欄位聲明（README 開頭：Mermaid 架構圖、元件表、「從零開始：完整流程總覽」表、模擬欄位聲明；第 15 步新增〈跨工具問答〉）
 - [x] 所有測試通過、CI 綠燈（PR #19 的 CI 通過：單元測試＋MySQL 整合測試，`REQUIRE_INTEGRATION=1`；之後的 commit 只改文件）
-- [ ] 公開前檢查：列出全部 commit 紀錄與敏感資訊掃描結果，由擁有者確認；加入 MIT 授權（MIT `LICENSE` 已加入；掃描報告已交給擁有者：程式與歷史中沒有秘密，需決定 commit 作者 email 的處理方式；待擁有者確認）
+- [x] 公開前檢查：列出全部 commit 紀錄與敏感資訊掃描結果，由擁有者確認；加入 MIT 授權（MIT `LICENSE` 已加入。2026-12-10 擁有者確認掃描報告：85 個 commit 的內容與歷史中沒有秘密；21 個 GitHub 網頁產生的 commit 帶有擁有者的 email，決定採用做法 A：在 GitHub 設定隱藏 email，不改寫歷史；`.scratch/` 保留作為開發紀錄，README〈文件〉加上說明）
 - [x] 面試筆記：MVP 整體架構的設計取捨與 3 個追問（`docs/interview-notes.md` M3-7）
-- [ ] 10–16 全部完成時：打 tag `m3-mvp`
+- [ ] 10–16 全部完成時：打 tag `m3-mvp`（待 PR #19 合併後，打在 main 的合併 commit 上）
 
 **備註（ticket 16）：** 依 ticket 12 的評估（`granite-embedding:278m`），切塊方式改成 fixed：新增 `SOP_CHUNKING`（預設 fixed），`search_sop`、`rag.index`、`rag.search` 都依它選索引。擁有者本機要跑一次 `python -m rag.index` 建立 fixed 索引。
