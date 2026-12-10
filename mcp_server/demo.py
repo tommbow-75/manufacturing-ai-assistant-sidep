@@ -8,6 +8,7 @@ read-only account, API_URL).
 
     python -m mcp_server.demo              # every tool
     python -m mcp_server.demo query_sql    # only the calls of the named tool(s)
+    python -m mcp_server.demo cross        # the cross-tool diagnosis of ticket 16, step by step
 """
 
 from __future__ import annotations
@@ -71,6 +72,63 @@ TOOL_CASES: list[tuple[str, str, dict]] = [
 ]
 
 
+# Ticket 16: "3 號機良率下降，可能是什麼原因？" The calls the server instructions suggest, in
+# order. The second half of the data starts at udi 5001 = 2026-10-04 11:20 (docs/schema.md 4).
+SECOND_HALF = "reading_ts >= '2026-10-04 11:20:00'"
+CROSS_RATES = (
+    "SELECT machine_id, COUNT(*) AS readings, SUM(machine_failure) AS failures, "
+    "ROUND(AVG(machine_failure) * 100, 2) AS failure_rate_pct FROM sensor_readings "
+    f"WHERE {SECOND_HALF} GROUP BY machine_id ORDER BY failure_rate_pct DESC"
+)
+CROSS_MODES = (
+    "SELECT SUM(twf) AS twf, SUM(hdf) AS hdf, SUM(pwf) AS pwf, SUM(osf) AS osf, SUM(rnf) AS rnf, "
+    "ROUND(AVG(tool_wear_min), 1) AS avg_tool_wear_min, ROUND(AVG(torque_nm), 1) AS avg_torque_nm "
+    f"FROM sensor_readings WHERE machine_id = 3 AND machine_failure = 1 AND {SECOND_HALF}"
+)
+MODE_QUESTIONS = {
+    "TWF": "刀具磨耗造成故障，該怎麼處理？", "HDF": "散熱不良、溫差太小造成故障，該怎麼處理？",
+    "PWF": "功率異常造成故障，該怎麼處理？", "OSF": "過負荷造成故障，該怎麼處理？",
+    "RNF": "隨機故障該怎麼處理？",
+}
+
+
+async def run_cross(client) -> None:
+    print("\n跨工具診斷：「3 號機良率下降，可能是什麼原因？」（Claude 應該做的呼叫，依序）")
+    rates = await _step(client, 1, "後段各機台故障率（同一時段跨機台比較）", "query_sql", {"sql": CROSS_RATES})
+    modes = await _step(client, 2, "3 號機後段故障的故障模式與讀值", "query_sql", {"sql": CROSS_MODES})
+    await _step(client, 3, "3 號機目前風險", "predict_machine_risk", {"machine_id": 3})
+    if modes is None or not modes.get("rows"):
+        print("\n（第 2 步沒有結果，略過 SOP 檢索）")
+        return
+    counts = {c.upper(): v or 0 for c, v in zip(modes["columns"], modes["rows"][0]) if c in ("twf", "hdf", "pwf", "osf", "rnf")}
+    top = max(counts, key=counts.get)
+    print(f"\n    故障模式筆數：{counts}；最多的是 {top}")
+    await _step(client, 4, f"查 {top} 相關的 SOP", "search_sop",
+                {"question": MODE_QUESTIONS[top], "related_failure": top})
+    if rates and rates.get("rows"):
+        print(f"\n    後段故障率最高：{rates['rows'][0][0]} 號機 {rates['rows'][0][3]}%")
+    print("    Claude 的回答應該包含：同時段跨機台比較的數字、主要故障模式與讀值、目前風險、"
+          "引用 SOP 的處置步驟，並說明 3 號機情境是刻意設計的模擬資料。")
+
+
+async def _step(client, number: int, title: str, tool: str, args: dict):
+    print(f"\n[{number}] {title}")
+    print(f"    {tool}({_shorten(json.dumps(args, ensure_ascii=False), 160)})")
+    result = await client.call_tool(tool, args)
+    text = "".join(block.text for block in result.content if block.type == "text")
+    if result.is_error:
+        print(f"    -> isError: {_shorten(text, 300)}")
+        return None
+    data = result.structured_content or {}
+    if "rows" in data:
+        print(f"    -> columns={data['columns']}")
+        for row in data["rows"][:10]:
+            print(f"       {json.dumps(row, ensure_ascii=False)}")
+    else:
+        print(f"    -> {_shorten(_summary(result) or text, 400)}")
+    return data
+
+
 def _shorten(text: str, limit: int = 150) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
@@ -91,6 +149,11 @@ async def run(only: set[str]) -> None:
             print(f"MCP server: {info.name if info else '?'} (stdio, protocol {client.protocol_version})")
             for tool in tools:
                 print(f"  tool {tool.name}: {tool.description.splitlines()[0][:80]}... ({len(tool.description)} chars)")
+            if "cross" in only:
+                await run_cross(client)
+                only = only - {"cross"}
+                if not only:
+                    return
             cases = CASES if not only or "query_sql" in only else []
             for number, (question, sql) in enumerate(cases, start=1):
                 print(f"\n[{number}] {question}")
