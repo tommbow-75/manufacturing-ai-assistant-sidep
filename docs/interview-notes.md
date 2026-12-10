@@ -521,7 +521,7 @@ F1 = 2TP ÷ (2TP + FP + FN)，FP 和 FN 在分母裡**權重一樣**，等於假
 
 ## M2-3 預測 API 與容器化
 
-`POST /predict` 收 `{"readings": [...]}`（1～1,000 筆原始讀值）→ 主力模型 Pipeline 算機率 → 用中繼資料的成本法門檻判定，回傳機率、判定、模型版本與門檻；`GET /health` 回報模型是否載入。沒有模型時服務照常啟動，兩個端點都回 503 並說明原因。`Dockerfile` 一份、兩個 target（`api`、`etl`），compose 用 profiles 分組：MySQL 預設啟動、`--profile api` 起 API、`--profile etl run --rm etl` 跑一次性的 ETL／訓練。實際操作與回應見 README 第 8、9 步。
+`POST /predict` 收 `{"readings": [...]}`（1～1,000 筆原始讀值）→ 主力模型 Pipeline 算機率 → 用中繼資料的成本法門檻判定，回傳機率、判定、模型版本與門檻；`GET /health` 回報模型是否載入。沒有模型時服務照常啟動，兩個端點都回 503 並說明原因。`Dockerfile` 一份、兩個 target（`api`、`etl`），compose 用 profiles 分組：MySQL 預設啟動、`--profile api` 起 API、`--profile etl run --rm etl` 跑一次性的 ETL／訓練。實際操作與回應見 docs/walkthrough.md 第 8、9 步。
 
 ### 設計取捨（白話）
 
@@ -570,7 +570,7 @@ F1 = 2TP ÷ (2TP + FP + FN)，FP 和 FN 在分母裡**權重一樣**，等於假
 1. 同事說：「API 收到讀值後，我先自己算好溫差、功率再送進模型，這樣比較快。」哪裡有風險？
    答：特徵算法變成兩份（訓練一份在 Pipeline、服務一份在 API），只要其中一份改了另一份沒改，就是 training-serving skew；而且模型的 Pipeline 本來就會再算一次，等於餵進去的欄位對不上。速度也沒差：1,000 筆的整個請求約 12 ms。
 2. 某天 API 回傳的故障機率整體都變高了，判定的警報數變成平常的 5 倍。你會先懷疑 skew 還是漂移？怎麼分辨？
-   答：先看時間點和版本：如果跟某次部署（API 或套件版本更新、換模型）同時發生，先懷疑 skew——拿幾筆已知的讀值（例如 README 的三筆）重新打 API，跟舊版本的結果比，結果不同就是程式或模型的問題。如果部署沒變、同樣的讀值算出同樣的機率，代表是輸入的資料本身變了，那是漂移，用 08 的 PSI 看是哪個特徵的分佈偏了。
+   答：先看時間點和版本：如果跟某次部署（API 或套件版本更新、換模型）同時發生，先懷疑 skew——拿幾筆已知的讀值（例如操作手冊（docs/walkthrough.md）的三筆）重新打 API，跟舊版本的結果比，結果不同就是程式或模型的問題。如果部署沒變、同樣的讀值算出同樣的機率，代表是輸入的資料本身變了，那是漂移，用 08 的 PSI 看是哪個特徵的分佈偏了。
 3. 為什麼門檻要回傳在每個回應裡，而不是只回傳 `failure_predicted`？
    答：讓呼叫端可以驗算、也讓紀錄可以追溯：換模型後門檻會變（例如 0.20 → 0.25），只看判定會以為模型變了；同時有機率和門檻，才能區分「機率變了」還是「切點變了」。
 4. 把 `PREDICT_MAX_BATCH` 設成 100 萬有什麼問題？設成 1 呢？
@@ -586,7 +586,7 @@ F1 = 2TP ÷ (2TP + FP + FN)，FP 和 FN 在分母裡**權重一樣**，等於假
 
 ## M2-4 預測紀錄與漂移偵測
 
-`POST /predict` 每回答一筆讀值，就在回應送出後寫一列 `prediction_logs`（模型版本、6 個原始讀值、機率、門檻、判定、時間、`request_id`）；資料庫掛掉時預測照常回傳，只記一行警告。`GET /metrics` 取目前模型版本最近 500 筆紀錄，用模型 Pipeline 的特徵步驟算出 11 個特徵，連同預測機率，各自跟中繼資料裡的訓練分佈比 PSI，回傳每一項的 PSI、等級（穩定／注意／警示）、樣本數與整體最嚴重的等級。`python -m scripts.drift_demo` 先送 500 筆真實讀值（全部穩定），再送 500 筆「環境溫度 +5 K、刀具磨耗 +100 分鐘」的讀值（兩個溫度、磨耗、磨耗 × 扭力、預測機率變成警示）。操作與實際輸出見 README 第 9 步，資料表設計見 `docs/schema.md` 第 3 節。
+`POST /predict` 每回答一筆讀值，就在回應送出後寫一列 `prediction_logs`（模型版本、6 個原始讀值、機率、門檻、判定、時間、`request_id`）；資料庫掛掉時預測照常回傳，只記一行警告。`GET /metrics` 取目前模型版本最近 500 筆紀錄，用模型 Pipeline 的特徵步驟算出 11 個特徵，連同預測機率，各自跟中繼資料裡的訓練分佈比 PSI，回傳每一項的 PSI、等級（穩定／注意／警示）、樣本數與整體最嚴重的等級。`python -m scripts.drift_demo` 先送 500 筆真實讀值（全部穩定），再送 500 筆「環境溫度 +5 K、刀具磨耗 +100 分鐘」的讀值（兩個溫度、磨耗、磨耗 × 扭力、預測機率變成警示）。操作與實際輸出見 docs/walkthrough.md 第 9 步，資料表設計見 `docs/schema.md` 第 3 節。
 
 ### 設計取捨（白話）
 
@@ -606,7 +606,7 @@ F1 = 2TP ÷ (2TP + FP + FN)，FP 和 FN 在分母裡**權重一樣**，等於假
   | 全部 10,000 筆真實讀值隨機抽 500 筆（大多是訓練看過的），30 次平均／最大 | 0.060／0.094 | 0.032／0.072 |
   | 同樣偏移（溫度 +5 K、磨耗 +100）的另一組隨機 500 筆 | 2.67 | 1.74 |
 
-  固定切點對「訓練看過的資料比較有把握」這個效應比較不敏感，但 86% 的機率擠在第一箱（< 0.001），有三箱只有 0.5%～0.6%，大部分的分佈細節被丟掉；10 分位每箱 10%，統計上最穩。兩者在偏移時都是警示。所以保留 10 分位，並在 README 說明示範的機率 PSI（0.07）為什麼比特徵高。
+  固定切點對「訓練看過的資料比較有把握」這個效應比較不敏感，但 86% 的機率擠在第一箱（< 0.001），有三箱只有 0.5%～0.6%，大部分的分佈細節被丟掉；10 分位每箱 10%，統計上最穩。兩者在偏移時都是警示。所以保留 10 分位，並在操作手冊（docs/walkthrough.md）說明示範的機率 PSI（0.07）為什麼比特徵高。
 - **舊模型沒有基準時回報 `no_baseline`，不崩潰**；模型或資料庫不可用時 `/metrics` 回 503 說明原因，`/predict` 不受影響；compose 的 API 仍不 `depends_on` MySQL。
 - **新表不清資料就能加上**：`db/init/02_prediction_logs.sql` 用 `CREATE TABLE IF NOT EXISTS`，空 volume 時容器自動執行，已有資料時用 `etl_user` 手動套用一次（實測 `etl_user` 有建表權限，不需要 root）。測試資料庫的建置腳本改成依檔名順序載入 `db/init/*.sql` 全部檔案，跟容器的行為一致。
 
@@ -684,7 +684,7 @@ PSI = Σ（每一箱）(實際比例 − 基準比例) × ln(實際比例 ÷ 基
 
 ## M2-5 監控儀表板（Streamlit）
 
-`streamlit run dashboard/app.py`（或 `docker compose --profile dashboard up -d`）打開一頁，依 D22 的順序：① **機台狀態**：MySQL 取每台機台最新一筆讀值，一次批次呼叫 `/predict`，顯示機率、判定、模型版本、門檻，結果快取 300 秒；② **故障率趨勢**：直接讀 MySQL，每天每台機台的故障率，3 號機 vs 其他 9 台合計；③ **SPC 管制圖與功率 Cpk**：功率的 ±3σ 管制圖（基準期＝前 3 天）、規格界限 3,500～9,000 W、Cp／Cpk；④ **漂移指標**：`/metrics` 的 PSI。API 或資料庫停掉時，只有用到它的區塊顯示提示與原因，其他區塊照常。程式：`dashboard/spc.py`（純計算）、`dashboard/data.py`（取資料，回傳「資料或不可用的原因」）、`dashboard/app.py`（頁面）。操作與截圖見 README 第 10 步。
+`streamlit run dashboard/app.py`（或 `docker compose --profile dashboard up -d`）打開一頁，依 D22 的順序：① **機台狀態**：MySQL 取每台機台最新一筆讀值，一次批次呼叫 `/predict`，顯示機率、判定、模型版本、門檻，結果快取 300 秒；② **故障率趨勢**：直接讀 MySQL，每天每台機台的故障率，3 號機 vs 其他 9 台合計；③ **SPC 管制圖與功率 Cpk**：功率的 ±3σ 管制圖（基準期＝前 3 天）、規格界限 3,500～9,000 W、Cp／Cpk；④ **漂移指標**：`/metrics` 的 PSI。API 或資料庫停掉時，只有用到它的區塊顯示提示與原因，其他區塊照常。程式：`dashboard/spc.py`（純計算）、`dashboard/data.py`（取資料，回傳「資料或不可用的原因」）、`dashboard/app.py`（頁面）。操作與截圖見 docs/walkthrough.md 第 10 步。
 
 ### 設計取捨（白話）
 
@@ -696,7 +696,7 @@ PSI = Σ（每一箱）(實際比例 − 基準比例) × ln(實際比例 ÷ 基
 - **趨勢圖用「3 號機 vs 其他 9 台合計」，合計是故障數 ÷ 讀值數**（加權），不是 9 台故障率的平均：某台某天讀值少，它的故障率很跳，不該跟讀值多的機台一樣重（單元測試用 1／2 與 0／3 的例子：合計 1／5＝20%，平均卻是 25%）。分桶用每天：12 小時一桶時 3 號機一桶只有 60～80 筆、1 筆故障就差 1.5 個百分點，太吵；每天一桶看得出 10-05 到 10-07 一路上升（4.62% → 5.67% → 7.80%），其他機台在 1.15%～1.85%。
 - **每個資料來源回傳「資料或原因」（`Fetched`），不丟例外**：連線逾時設短（資料庫 2 秒、API 5 秒），錯誤訊息帶主機與原始錯誤，但不帶密碼（測試有檢查）。頁面依結果在該區塊顯示 `st.warning`。測試用**真的連不上**的埠、真的沒有模型的 API、真的沒有資料庫的 API（測試裡用 uvicorn 在執行緒起一個真的 API），不 mock 內部函式。
 - **只快取成功的結果**：`st.cache_data` 包一層，失敗時丟一個內部例外（Streamlit 不快取例外），外層再轉回「不可用」。否則 API 停掉 10 秒，頁面會把「不可用」記住 5 分鐘。反過來，成功的風險分數會留 5 分鐘：API 停掉後，畫面仍顯示停掉前的分數與當時的計算時間，按「重新整理（清除快取）」才會看到提示。
-- **儀表板呼叫 `/predict` 也會寫進 `prediction_logs`**：選擇當作正常流量、不改 08 的 API。理由與副作用（實測 10 筆真實讀值讓 `air_temp_k` 的 PSI 從 5.83 變 5.00；靜態資料下長時間反覆重新整理會讓同 10 筆填滿視窗）寫在 README 第 10 步。
+- **儀表板呼叫 `/predict` 也會寫進 `prediction_logs`**：選擇當作正常流量、不改 08 的 API。理由與副作用（實測 10 筆真實讀值讓 `air_temp_k` 的 PSI 從 5.83 變 5.00；靜態資料下長時間反覆重新整理會讓同 10 筆填滿視窗）寫在 docs/walkthrough.md 第 10 步。
 - **compose：API 同時屬於 `api` 和 `dashboard` 兩個 profile**，`--profile dashboard` 一個指令帶起 MySQL、API、儀表板；儀表板不 `depends_on` 任何服務，因為它本來就要能在 API 或資料庫不在時照樣顯示。
 
 ### 可能的追問
@@ -774,14 +774,14 @@ Cpk = min(9,000 − 6,231.8, 6,231.8 − 3,500) ÷ (3 × 1,039.3)
 ### 延伸（自己要能講）
 - **I-MR 圖與子組平均圖（X̄-R）**：真實產線常每 N 個零件取一組，畫子組平均（X̄）與全距（R），平均的變異較小（σ／√n），對小偏移更敏感；這份資料一筆一個讀值、時間是模擬的，所以用個別值圖。要更早發現「慢慢飄」的偏移，可以用 EWMA 或 CUSUM 管制圖（累積小偏移），但它們依賴時間順序，D16 先排除。
 - **自動重算基準**：目前基準期寫死前 3 天。真實系統要讓品管人員「凍結」一組界限並記錄版本，換刀具、換材料後重新取基準；不能每天用最近資料自動重算，否則慢慢飄的製程會把界限一起帶著走，永遠不會報警。
-- **儀表板呼叫的來源標記**：若要讓 `/metrics` 只算現場流量，可以讓 API 接受選填的 `X-Client` 標頭並寫進 `prediction_logs` 新欄位，`/metrics` 依來源過濾。代價是改 08 的 API 與資料表，目前不做（README 第 10 步）。
+- **儀表板呼叫的來源標記**：若要讓 `/metrics` 只算現場流量，可以讓 API 接受選填的 `X-Client` 標頭並寫進 `prediction_logs` 新欄位，`/metrics` 依來源過濾。代價是改 08 的 API 與資料表，目前不做（docs/walkthrough.md 第 10 步）。
 - **快取的取捨**：TTL 越長，越少打 API、越少寫紀錄，但分數越舊；所以畫面顯示「分數計算時間」，讓人知道看到的是幾點的分數。Streamlit 的 `st.cache_data` 是整個伺服器共用的（不同使用者看到同一份快取），適合這種「大家看同一組機台」的情況。
 
 ---
 
 ## M3-1 SOP 範本與格式檢查器
 
-`data/sop/` 有範本 `_template.md` 與 5 份 MVP SOP（DRL-001、EQP-001、EQP-002、EQP-003、QA-001，主題依 D27）。每份開頭是 YAML（`doc_id`、`title`、`process`、`related_failures`、`version`，選填 `status`、`author`），正文固定 7 個 `##` 章節：目的、適用範圍、權責、名詞定義、作業步驟、異常處理、紀錄與參考文件；「異常處理」是「現象｜可能原因｜處置方式」表格。`python -m rag.sop_check data/sop` 檢查整個資料夾，錯誤一次全部列出、指出哪份文件的哪個欄位或章節，全部合格時結束碼 0。格式說明見 `docs/sop-format.md`，操作見 README 第 12 步。
+`data/sop/` 有範本 `_template.md` 與 5 份 MVP SOP（DRL-001、EQP-001、EQP-002、EQP-003、QA-001，主題依 D27）。每份開頭是 YAML（`doc_id`、`title`、`process`、`related_failures`、`version`，選填 `status`、`author`），正文固定 7 個 `##` 章節：目的、適用範圍、權責、名詞定義、作業步驟、異常處理、紀錄與參考文件；「異常處理」是「現象｜可能原因｜處置方式」表格。`python -m rag.sop_check data/sop` 檢查整個資料夾，錯誤一次全部列出、指出哪份文件的哪個欄位或章節，全部合格時結束碼 0。格式說明見 `docs/sop-format.md`，操作見 docs/walkthrough.md 第 12 步。
 
 **分工（誠實記載）**：D28 原本是「Claude 出骨架、擁有者憑經驗填內容」。擁有者決定改由 Claude 撰寫 5 份**完整的虛構草稿**，擁有者再依自己的 PCB 製程經驗審閱修改。所以目前的內容是 Claude 寫的（`status: draft`、`author: claude-draft`，正文開頭也標示草稿）；範本、格式規則與檢查器是本票的設計；「不含真實公司參數」由擁有者審閱把關（未討論的假設 8）。面試時要講清楚哪些是自己的經驗、哪些是草稿，審閱後改成 `status: reviewed`。
 
@@ -842,7 +842,7 @@ Cpk = min(9,000 − 6,231.8, 6,231.8 − 3,500) ÷ (3 × 1,039.3)
 
 `python -m rag.index` 把 `data/sop/` 的 5 份 SOP 切成 53 段（依 `##` 章節；超過 500 字再細切、重疊約 80 字；每段開頭補「文件名稱 > 章節名稱」），用 embedding 模型轉成向量存進 Qdrant；`python -m rag.search "問題" [--process ...] [--failure ...]` 回傳前 5 段的餘弦分數、`doc_id`、章節路徑與文字。程式分三層：`rag/chunking.py`（純函式）、`rag/embedding.py`（`Embedder` 薄介面：`FakeEmbedder`、`OllamaEmbedder`）、`rag/store.py`（`SopIndex.index()`／`.search()`），對外只有「問題＋過濾 → 排序後的段落」。embedding 主力是 IBM `granite-embedding:278m`（D24 暫定），查證結果見 `docs/embedding-research.md`。
 
-**誠實記載**：開發用的雲端環境無法下載任何模型，所以**真實模型的索引與檢索沒有在雲端跑過**；雲端的測試與示範用 Qdrant 記憶體模式／容器加上「字元 n-gram 雜湊」的假 embedding（分數沒有語意意義）。真實模型的步驟由我在本機執行（README 第 13 步、`pytest -m ollama`）。
+**誠實記載**：開發用的雲端環境無法下載任何模型，所以**真實模型的索引與檢索沒有在雲端跑過**；雲端的測試與示範用 Qdrant 記憶體模式／容器加上「字元 n-gram 雜湊」的假 embedding（分數沒有語意意義）。真實模型的步驟由我在本機執行（docs/walkthrough.md 第 13 步、`pytest -m ollama`）。
 
 ### 設計取捨（白話）
 
@@ -1030,7 +1030,7 @@ SOP 是高度結構化的文件，章節就是語意單位：「異常處理」�
 
 ## M3-4 MCP server 與 query_sql（縱深防禦）
 
-`python -m mcp_server` 用官方 MCP Python SDK（2.x 的 `MCPServer`）以 stdio 啟動整個專案唯一的一份 MCP server（D30、D34），目前掛一個工具 `query_sql(sql)`：LLM 自己寫 SELECT，server 依序做 ① sqlglot 檢查（只允許一句 SELECT、白名單表、擋註解／變數／`SLEEP()`、改寫 LIMIT）、② 用**唯讀帳號**執行（只對 `sensor_readings`、`machines`、`etl_runs`、`prediction_logs` 有 SELECT）、③ 最多回 200 筆並標示 `truncated`、④ MySQL 伺服器端 5 秒逾時、⑤ 每次呼叫寫一行 JSON 日誌（`logs/query_sql.log` 與 stderr）。工具說明附 4 張表的欄位意義、模擬欄位標註、品質報告 JSON 路徑。程式：`mcp_server/sql_guard.py`（純函式）、`sql_runner.py`（執行）、`schema_doc.py`（工具說明）、`query_sql.py`（串起來＋日誌）、`server.py`（建立 server，之後的工具也在這裡註冊）、`demo.py`（不用 Claude Desktop 的驗證）。唯讀帳號由 `db/init/03_readonly_user.sh` 建立。操作見 README 第 15 步。
+`python -m mcp_server` 用官方 MCP Python SDK（2.x 的 `MCPServer`）以 stdio 啟動整個專案唯一的一份 MCP server（D30、D34），目前掛一個工具 `query_sql(sql)`：LLM 自己寫 SELECT，server 依序做 ① sqlglot 檢查（只允許一句 SELECT、白名單表、擋註解／變數／`SLEEP()`、改寫 LIMIT）、② 用**唯讀帳號**執行（只對 `sensor_readings`、`machines`、`etl_runs`、`prediction_logs` 有 SELECT）、③ 最多回 200 筆並標示 `truncated`、④ MySQL 伺服器端 5 秒逾時、⑤ 每次呼叫寫一行 JSON 日誌（`logs/query_sql.log` 與 stderr）。工具說明附 4 張表的欄位意義、模擬欄位標註、品質報告 JSON 路徑。程式：`mcp_server/sql_guard.py`（純函式）、`sql_runner.py`（執行）、`schema_doc.py`（工具說明）、`query_sql.py`（串起來＋日誌）、`server.py`（建立 server，之後的工具也在這裡註冊）、`demo.py`（不用 Claude Desktop 的驗證）。唯讀帳號由 `db/init/03_readonly_user.sh` 建立。操作見 docs/walkthrough.md 第 15 步。
 
 ### 設計取捨（白話）
 
@@ -1242,8 +1242,8 @@ MVP 的終點：在 Claude Desktop 問「3 號機良率下降，可能是什麼�
 **Q2. 你怎麼知道 Claude 的回答是對的？**
 三層：① 工具層有單元／整合測試，數字可以手算核對（例如 3 號機後段 5.32%，跟 `docs/schema.md` 的表一致）；② `python -m mcp_server.demo cross` 用固定的 SQL 跑一次，得到「正確答案應該長什麼樣」；③ Claude Desktop 的逐字稿逐項檢核 5 點（跨機台數字、故障模式、風險、SOP 引用、模擬聲明），並對照每個工具呼叫的實際結果——回答裡的數字必須來自工具結果，SOP 步驟必須能在引用的章節找到。日誌（`logs/<工具>.log`）留下每次呼叫，可以事後追查。M4 自己寫 client 後，可以把這些檢核自動化（ticket 19 的成效追蹤）。
 
-**Q3. 讓陌生人「照著 README 跑起來」，最容易卡在哪裡？你怎麼處理？**
-最常卡的是環境差異和順序：Windows／WSL 路徑、Docker 有沒有 GPU、模型要先 `ollama pull`、`.env` 少了唯讀帳號、門檻沒填。處理方式：README 開頭有「完整流程總覽」表，每一步都有「完成的判斷」（例如 `/health` 回 `ok`、`rag.search` 第 1 名是 DRL-001）；每個元件少了依賴時都回「缺什麼、怎麼補」的訊息，而不是 traceback（例如 MCP server 在沒有 `.env` 時仍能啟動，工具回答缺哪個變數）；CPU 版 compose 檔給沒有 GPU 的人。還沒做到的：真的請一個沒看過專案的人從零跑一次，這是最有效的測試。
+**Q3. 讓陌生人「照著 README 與操作手冊跑起來」，最容易卡在哪裡？你怎麼處理？**
+最常卡的是環境差異和順序：Windows／WSL 路徑、Docker 有沒有 GPU、模型要先 `ollama pull`、`.env` 少了唯讀帳號、門檻沒填。處理方式：操作手冊（docs/walkthrough.md）開頭有「完整流程總覽」表，每一步都有「完成的判斷」（例如 `/health` 回 `ok`、`rag.search` 第 1 名是 DRL-001）；每個元件少了依賴時都回「缺什麼、怎麼補」的訊息，而不是 traceback（例如 MCP server 在沒有 `.env` 時仍能啟動，工具回答缺哪個變數）；CPU 版 compose 檔給沒有 GPU 的人。還沒做到的：真的請一個沒看過專案的人從零跑一次，這是最有效的測試。
 
 ### 觀念深入：Agent 的工具組合 📌
 

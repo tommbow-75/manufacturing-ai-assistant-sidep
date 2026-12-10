@@ -1,6 +1,6 @@
 # SOP 文件格式（D26）
 
-`data/sop/` 下的 SOP 是 RAG 的檢索來源。格式固定，是為了讓之後的切塊（D25）、過濾（D33 的 `related_failure`、`process`）與評估出題（D29）都能用程式處理，而不是靠人看。範本是 [`data/sop/_template.md`](../data/sop/_template.md)；寫完執行 `python -m rag.sop_check` 檢查（README「SOP 文件與格式檢查」）。
+`data/sop/` 下的 SOP 是 RAG 的檢索來源。格式固定，是為了讓之後的切塊（D25）、過濾（D33 的 `related_failure`、`process`）與評估出題（D29）都能用程式處理，而不是靠人看。範本是 [`data/sop/_template.md`](../data/sop/_template.md)；寫完執行 `python -m rag.sop_check` 檢查（docs/walkthrough.md「SOP 文件與格式檢查」）。
 
 > 目前 5 份 SOP 都是**由 Claude 撰寫的虛構草稿**（擁有者決定，偏離 D28 原本「Claude 出骨架、擁有者填內容」的分工），`status: draft`，待擁有者依 PCB 製程經驗審閱修改。來源與審閱狀態見 [`docs/data-sources.md`](data-sources.md) 第 3 節。
 

@@ -151,7 +151,7 @@ else:
         st.caption(
             f"故障機率由預測 API 一次批次計算（request_id `{scores.request_id}`），結果快取 "
             f"{settings.risk_cache_ttl_s} 秒（`DASHBOARD_RISK_TTL_S`）。每次重新計算，這 {len(table)} 筆讀值會寫進 "
-            "`prediction_logs`，也算進漂移指標的視窗：它們是真實讀值，屬於正常流量（見 README）。"
+            "`prediction_logs`，也算進漂移指標的視窗：它們是真實讀值，屬於正常流量（見 docs/walkthrough.md）。"
         )
 
 # --- 2. failure-rate trend ---------------------------------------------------------------
@@ -306,4 +306,4 @@ else:
     thresholds = m.get("thresholds", {})
     st.caption(f"PSI < {thresholds.get('watch_from', 0.1)} 穩定、{thresholds.get('watch_from', 0.1)}～"
                f"{thresholds.get('alert_above', 0.25)} 注意、> {thresholds.get('alert_above', 0.25)} 警示"
-               "（經驗值，不是統計檢定；見 README 第 9 步）。")
+               "（經驗值，不是統計檢定；見 docs/walkthrough.md 第 9 步）。")
