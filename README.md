@@ -1818,6 +1818,7 @@ pytest
 | [`docs/demo/`](docs/demo/) | MVP 跨工具問答的對話逐字稿與截圖 |
 | [`.scratch/tickets/`](.scratch/tickets/) | 開發過程的作業票（垂直切分的 25 張票、相依圖、驗收條件）與驗收截圖 `evidence/`。保留下來當作開發紀錄，不是執行專案需要的檔案 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
+| [`docs/tutorials/14-16-interactive.html`](docs/tutorials/14-16-interactive.html) | 互動式教學（作業票 14–16）：選問題看 LLM 該用哪個工具、調門檻、重播真實的跨工具問答（瀏覽器直接開） |
 | [`docs/tutorials/14-16-mcp-tools-and-mvp.md`](docs/tutorials/14-16-mcp-tools-and-mvp.md) | 教學（作業票 14–16）：MCP 預測工具的介面設計、`search_sop` 的「不知道就說不知道」、MVP 跨工具問答與 README 驗收導讀 |
 
 ## 資料來源與引用

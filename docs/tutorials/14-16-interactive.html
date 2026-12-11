@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ticket 14–16 圖解</title>
+<meta name="claude:search" content="互動式教學頁，講解製造現場 AI 助理的三個票：MCP 預測工具、SOP 檢索工具與 MVP 跨工具問答。可以選問題看 LLM 該呼叫哪個工具、拉動門檻與參數看結果變化、逐步重播一次真實的 3 號機診斷對話。外觀是綠色電路板風格的圖解頁，也可稱為 MCP 工具設計與 RAG 門檻的學習筆記。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: an owner reviewing their own work
+   IDEA the same PCB board as the 10-13 page: the MCP server in the middle, four tools reaching out to MySQL, the model API and Qdrant
+   PICTURE the board with signals travelling the traces each ticket added
+   COLOUR solder-mask green band, copper accent, silkscreen white; ok/watch/alert for states
+   TYPE Noto Sans TC 900 headings + Noto Sans TC text, IBM Plex Mono for code
+   LAYOUT title + tabs over a full-width board; below, one band per ticket with its own live figures */
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f1,#0d1310);--panel:light-dark(#ffffff,#141c17);--ink:light-dark(#14211a,#e4ebe5);--mute:light-dark(#56655c,#9aaba0);--line:light-dark(#d9ded6,#29362e);--pcb:light-dark(#0e4a31,#0a2e1f);--cu:light-dark(#a95f22,#e09a50);--trace:#d08f48;--silk:#f1efe6;--ok:light-dark(#1f7a4a,#4fc184);--warn:light-dark(#9a6a00,#e5b23c);--bad:light-dark(#bf3328,#ff7a6e);--okbg:color-mix(in srgb,var(--ok) 13%,transparent);--warnbg:color-mix(in srgb,var(--warn) 16%,transparent);--badbg:color-mix(in srgb,var(--bad) 14%,transparent)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(32px,5vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-weight:900;line-height:1.15;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4.4vw,46px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px}
+h3{font-size:19px;font-weight:700;margin:0 0 8px}
+p{margin:0 0 12px}
+code,pre,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:14px}
+pre{overflow-x:auto;margin:0;white-space:pre}
+.lede{color:var(--mute);max-width:62ch;font-size:17px}
+.hero{background:var(--pcb);color:var(--silk);padding-top:calc(env(safe-area-inset-top,0px) + 40px)}
+.hero .lede{color:#c9dccf}
+.htop{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:end;margin-bottom:18px}
+.bwrap{container-type:inline-size}
+.board{position:relative;height:410px}
+.board>svg{position:absolute;inset:0;width:100%;height:100%}
+@container (max-width:639px){.board{height:580px}}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.tabs button{font:500 15px "Noto Sans TC",sans-serif;padding:9px 14px;min-height:44px;border-radius:6px;border:1.5px solid #4f7f64;background:transparent;color:var(--silk);cursor:pointer}
+.tabs button:hover{border-color:var(--trace)}
+.tabs button[aria-pressed=true]{background:var(--trace);border-color:var(--trace);color:#1a1208}
+.cap{min-height:5.2em;color:#dfe9e2;font-size:16px}
+.cap b{color:#ffd9a8}
+svg text{font-family:"Noto Sans TC",sans-serif}
+.tr{fill:none;stroke:var(--trace);stroke-width:3;stroke-linejoin:round;transition:opacity .3s}
+.sig{fill:#ffe9b3}
+.nd rect.ch{fill:#13221a;stroke:#3a6a50;stroke-width:1.5}
+.nd .t{fill:var(--silk);font-weight:700;font-size:16px}
+.nd .s{fill:#a9c4b3;font-size:13px;font-family:"IBM Plex Mono",monospace}
+.nd .pad{fill:var(--trace)}
+.nd,.pill{transition:opacity .3s}
+.pill rect{fill:var(--pcb);stroke:var(--trace);stroke-width:1.2}
+.pill text{fill:#ffd9a8;font:500 13px "IBM Plex Mono",monospace}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.sec-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:start;margin-bottom:22px}
+.tno{font:500 15px "IBM Plex Mono",monospace;background:var(--pcb);color:#ffd9a8;border-radius:6px;padding:6px 10px;white-space:nowrap}
+.alt{background:color-mix(in srgb,var(--line) 32%,var(--bg))}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:500}
+.scroll{overflow-x:auto}
+.badge{display:inline-block;font-size:13px;font-weight:700;border-radius:4px;padding:2px 8px;white-space:nowrap}
+.b-ok{background:var(--okbg);color:var(--ok)}
+.b-warn{background:var(--warnbg);color:var(--warn)}
+.b-bad{background:var(--badbg);color:var(--bad)}
+.b-mute{background:color-mix(in srgb,var(--mute) 14%,transparent);color:var(--mute)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.btnrow.col{flex-direction:column;align-items:stretch}
+.btn{font:500 15px "Noto Sans TC",sans-serif;padding:9px 13px;min-height:44px;border-radius:6px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;text-align:left}
+.btn:hover{border-color:var(--cu)}
+.btn[aria-pressed=true]{border-color:var(--cu);background:color-mix(in srgb,var(--cu) 14%,var(--panel))}
+.btn:focus-visible,.tabs button:focus-visible,input:focus-visible,.seg button:focus-visible{outline:2px solid var(--cu);outline-offset:2px}
+.code{background:color-mix(in srgb,var(--line) 40%,var(--panel));border-radius:8px;padding:12px;max-height:320px;overflow:auto}
+.code pre{font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.status{font:700 15px "IBM Plex Mono",monospace;margin-bottom:6px}
+.note{font-size:14px;color:var(--mute)}
+.switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-weight:500;min-height:44px}
+.switch input{width:20px;height:20px;accent-color:var(--bad)}
+.fig{position:relative;min-height:200px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.ctrl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;margin-bottom:10px}
+.ctrl label{font-weight:500}
+.ctrl output{font:500 15px "IBM Plex Mono",monospace;white-space:nowrap}
+.ctrl input{grid-column:1/-1;width:100%;accent-color:var(--cu);height:28px}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:12px;margin:12px 0}
+.kv div{border-left:3px solid var(--line);padding-left:10px}
+.kv small{display:block;color:var(--mute);font-size:13px}
+.kv strong{font:500 20px "IBM Plex Mono",monospace;white-space:nowrap}
+.one{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.one div{border-left:3px solid var(--trace);padding:2px 0 2px 14px;color:#dfe9e2}
+.one b{display:block;color:#ffd9a8;font-family:"IBM Plex Mono",monospace;font-weight:500;margin-bottom:4px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.steps li{border:1.5px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--panel);transition:all .25s}
+.steps li.ok{border-color:var(--ok);background:var(--okbg)}
+.steps li.err{border-color:var(--bad);background:var(--badbg)}
+.steps li.skip{opacity:.45}
+.steps .tool{font:700 14px "IBM Plex Mono",monospace}
+.steps .args{font:13px/1.5 "IBM Plex Mono",monospace;color:var(--mute);overflow-wrap:anywhere;margin:4px 0}
+.steps .res{font-size:14px;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{font:500 14px "IBM Plex Mono",monospace;border:1.5px solid var(--line);border-radius:6px;padding:8px 12px;color:var(--ink);background:var(--panel);cursor:pointer;min-height:40px}
+.chip[aria-pressed=false]{border-style:dashed;color:var(--mute);text-decoration:line-through}
+.chip[aria-pressed=true]{border-color:var(--ok);background:var(--okbg)}
+.chip:focus-visible{outline:2px solid var(--cu);outline-offset:2px}
+.field{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px}
+.field input[type=number]{font:500 15px "IBM Plex Mono",monospace;padding:8px 10px;min-height:40px;border-radius:6px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);width:100%}
+.verdict{border-left:4px solid var(--line);padding:6px 12px;margin:8px 0;font-size:14px;overflow-wrap:anywhere}
+.verdict.ok{border-color:var(--ok)}
+.verdict.bad{border-color:var(--bad)}
+.rows3{width:100%;border-collapse:collapse;font-size:14px}
+.rows3 td,.rows3 th{padding:8px;border-bottom:1px solid var(--line)}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{font:500 14px "IBM Plex Mono",monospace;min-width:44px;min-height:40px;border-radius:5px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--cu);border-color:var(--cu);color:#fff}
+.quote{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:color-mix(in srgb,var(--cu) 8%,var(--panel));font-size:15px}
+.piece{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.prog{height:10px;border-radius:5px;background:color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden;margin:8px 0}
+.prog b{display:block;height:100%;background:var(--ok);transition:width .25s}
+.chk{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start;font-size:14px}
+.chk input{width:20px;height:20px;accent-color:var(--ok);margin-top:3px}
+.chk small{display:block;color:var(--mute)}
+@media(max-width:900px){.grid3,.one{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.htop,.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.sec-head{grid-template-columns:minmax(0,1fr)}.sec-head .tno{justify-self:start}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:4px 0;display:block}.stack td::before{content:attr(data-l);display:block;color:var(--mute);font-size:13px}.field{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.sig{display:none}*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<section class="band hero">
+  <div class="in">
+    <div class="htop">
+      <div>
+        <h1>讓 LLM 會用工具：預測、查 SOP，再串成一次診斷</h1>
+        <p class="lede" style="margin-top:14px">14 加上兩個預測工具，分清「查現況」與「做假設」。15 加上 SOP 檢索，用相似度門檻讓它會說「SOP 沒有這個」。16 把四個工具串起來，回答「3 號機良率下降，可能是什麼原因？」，並把專案整理到陌生人也跑得起來。</p>
+      </div>
+      <div>
+        <div class="tabs" id="tabs">
+          <button data-k="all" aria-pressed="true">全部</button>
+          <button data-k="14" aria-pressed="false">14 預測工具</button>
+          <button data-k="15" aria-pressed="false">15 search_sop</button>
+          <button data-k="16" aria-pressed="false">16 MVP 整合</button>
+        </div>
+        <p class="cap" id="cap"></p>
+      </div>
+    </div>
+    <div class="bwrap"><div class="board" id="board"></div></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>先釐清四個常見的想法</h2>
+    <p class="lede">最容易混的是「誰負責判斷」：工具負責拿到正確的事實，判斷和組合是 LLM 的工作，說明文字負責引導。</p>
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th style="width:6%">票</th><th style="width:27%">常見的想法</th><th style="width:11%">評分</th><th>實際的情況</th></tr></thead>
+      <tbody>
+        <tr><td data-l="票"><b>14</b></td><td data-l="想法">把模型包進 MCP server，讓 Claude 直接呼叫模型</td><td data-l="評分"><span class="badge b-warn">少了一跳</span></td><td data-l="實際">MCP server <b>不載入模型</b>。兩個工具都 POST 到預測 API 的 <code>/predict</code>，模型只在 API 載入一次，每次預測也都進 <code>prediction_logs</code>。</td></tr>
+        <tr><td data-l="票"><b>14</b></td><td data-l="想法">一個 <code>predict</code> 工具，參數 <code>machine_id</code> 和 <code>readings</code> 二選一，比較簡單</td><td data-l="評分"><span class="badge b-warn">對人簡單，對 LLM 不是</span></td><td data-l="實際">拆成 <code>predict_machine_risk</code>（真實機台）和 <code>predict</code>（假設值）。LLM 靠名稱和說明選工具，假設的結果還要自帶 <code>hypothetical: true</code>，不會被講成現況。</td></tr>
+        <tr><td data-l="票"><b>15</b></td><td data-l="想法">門檻 0.60 設好之後，不相關的問題都不會有答案</td><td data-l="評分"><span class="badge b-bad">不成立</span></td><td data-l="實際">正例和負例的分數<b>重疊</b>：0.60 保留 19／20 個正例，但 8 個負例只擋掉 3 個。明顯無關的（午餐菜單）會被擋，近領域的問題要靠工具說明要求「只根據段落回答並引用」。</td></tr>
+        <tr><td data-l="票"><b>16</b></td><td data-l="想法">照著 server 的說明，Claude 一定會把四步走完</td><td data-l="評分"><span class="badge b-warn">第 1 輪漏了一步</span></td><td data-l="實際">真實逐字稿裡，Claude 第 1 輪用了 <code>query_sql</code> 和 <code>search_sop</code>，<b>沒看目前風險</b>，追問「那現在的風險呢？」才呼叫 <code>predict_machine_risk</code>。所以驗收要看逐字稿，不能只信說明文字。</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 14 ============ -->
+<section class="band alt" id="t14">
+  <div class="in">
+    <div class="sec-head"><span class="tno">Ticket 14</span><div><h2>兩個預測工具：現況和假設，分開放</h2><p class="lede">LLM 看不到你的程式，只看得到工具的名稱、說明和參數 Schema。下面三個小實驗，各看見一個設計。</p></div></div>
+
+    <div class="grid2" style="align-items:start">
+      <div class="panel">
+        <h3>① 同一個問題，該用哪個工具？</h3>
+        <p class="note">選一個使用者的問題，看 LLM 應該怎麼呼叫。再打開「預測 API 沒啟動」，看失敗時它拿到什麼。</p>
+        <div class="btnrow col" id="pq"></div>
+        <label class="switch"><input type="checkbox" id="apiDown"> 預測 API 沒啟動</label>
+      </div>
+      <div class="panel">
+        <h3 id="pqTitle"></h3>
+        <ol class="steps" id="pqSteps"></ol>
+        <p id="pqWhy" style="margin:12px 0 0"></p>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px;align-items:start">
+      <div class="panel">
+        <h3>② 參數驗證：限制寫在簽名裡</h3>
+        <p class="note">改數字、點欄位，看呼叫會不會被擋，以及錯誤訊息長什麼樣。這些限制同時是 LLM 一開始就看得到的 JSON Schema。</p>
+        <div class="field"><label for="vm">machine_id</label><input type="number" id="vm" value="3" step="1"></div>
+        <div class="field"><label for="vl">last_n</label><input type="number" id="vl" value="10" step="1"></div>
+        <div class="field"><label for="vr">假設讀值筆數</label><input type="number" id="vr" value="1" step="1"></div>
+        <p class="note" style="margin:8px 0 4px">假設讀值的 6 個欄位（點一下切換「有／沒給」）：</p>
+        <div class="chips" id="vfields"></div>
+        <div id="vout"></div>
+      </div>
+      <div class="panel">
+        <h3>③ 結果怎麼讀：最新一筆 vs 最近 N 筆</h3>
+        <p class="note">形狀依 12/10 的真實逐字稿：最近 20 筆裡 1 筆被標記，其餘都低於 0.13%。標記那一筆的位置是示意。拉動 <code>last_n</code>，看摘要怎麼變。</p>
+        <div class="ctrl"><label for="ln">last_n（要評分的最新讀值數）</label><output id="lnv"></output><input type="range" id="ln" min="1" max="20" step="1" value="10"></div>
+        <div class="fig" id="rfig" style="min-height:170px"></div>
+        <div class="kv" id="rkv"></div>
+        <p id="rnote" style="margin:0"></p>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:20px">
+      <div class="panel"><h3>為什麼不在 MCP 裡載入模型</h3><p style="margin:0">只有一個地方載模型，換模型只要重跑 <code>ml.select</code> 並重啟 API；所有預測都進 <code>prediction_logs</code>；MCP 這邊也不必裝跟模型同版本的 scikit-learn。代價是 API 沒開就不能用，所以失敗訊息要寫給 LLM 轉述。</p></div>
+      <div class="panel"><h3>撈讀值的 SQL 為什麼寫死</h3><p style="margin:0"><code>query_sql</code> 讓 LLM 寫 SQL，所以要五層防線。這裡 LLM 只給兩個已驗證的整數，SQL 不是它寫的，沒有注入空間。能不給自由，就不要給。</p></div>
+      <div class="panel"><h3>已知的代價</h3><p style="margin:0">假設分析的讀值也會寫進 <code>prediction_logs</code>，混進漂移指標的視窗，PSI 可能被拉高。MVP 先接受；正解是 API 加來源欄位，<code>/metrics</code> 只算真實流量。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 15 ============ -->
+<section class="band" id="t15">
+  <div class="in">
+    <div class="sec-head"><span class="tno">Ticket 15</span><div><h2>search_sop：檢索一定找得到東西，所以要會說「不知道」</h2><p class="lede">向量檢索找的是「最近的 5 段」，不是「相關的」。問午餐菜單也會拿到 5 段 SOP。門檻把「夠不夠相關」變成一個可校正的數字。</p></div></div>
+
+    <div class="grid2" style="align-items:start">
+      <div class="panel">
+        <h3>① 門檻怎麼挑：保留答案，還是擋掉雜訊</h3>
+        <p class="note">圓點是 20 個有答案的問題（正例）的最佳分數，叉叉是 8 個答不了的問題（負例）的最高分。分佈依 fixed 切塊 × granite 的真實統計（最小／中位數／最大值、保留與拒絕的題數）反推，單點數值為示意。</p>
+        <div class="fig" id="thfig" style="min-height:170px"></div>
+        <div class="ctrl"><label for="th">最低相似度門檻 SOP_MIN_SCORE</label><output id="thv"></output><input type="range" id="th" min="0.50" max="0.85" step="0.005" value="0.60"></div>
+        <p id="thnote" style="margin:0"></p>
+      </div>
+      <div class="panel">
+        <h3>② 工具回傳什麼</h3>
+        <p class="note">選一個問題，用左邊的門檻判斷。第一題的分數是真實的（標題切塊，你本機的第 1 名），其餘為示意。</p>
+        <div class="btnrow col" id="sq"></div>
+        <div class="code"><div class="status" id="sqst"></div><pre id="sqres"></pre></div>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px;align-items:start">
+      <div class="panel">
+        <h3>③ 過濾條件：問「主軸過熱」，加錯了會怎樣</h3>
+        <p class="note">各份 SOP 的 <code>related_failures</code> 是真實的。過濾是精確比對，答案所在的文件被濾掉，結果就空了或答非所問。</p>
+        <div class="btnrow" id="ff"></div>
+        <div id="fout"></div>
+      </div>
+      <div class="panel">
+        <h3>④ 服務沒開時，LLM 看到的錯誤</h3>
+        <p class="note">索引第一次呼叫才打開，失敗下次重試。所以 Claude Desktop 先啟動、Qdrant 晚點才開，也不會讓 server 起不來。</p>
+        <div class="btnrow" id="sv"></div>
+        <div class="code"><div class="status" id="svst"></div><pre id="svres"></pre></div>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:20px">
+      <div class="panel"><h3>空結果是答案，不是錯誤</h3><p style="margin:0"><code>found: 0</code> 的 <code>isError</code> 是 false，並附一句「SOP 沒涵蓋，直說，不要用一般知識冒充」。標成錯誤，LLM 會以為系統壞了而重試或道歉。</p></div>
+      <div class="panel"><h3>三道防線</h3><p style="margin:0">①輸入端：低於門檻的段落丟掉。②生成端：說明要求只根據段落回答，每點引用 <code>doc_id</code> 與章節（<code>cite_as</code> 現成給）。③空結果明確告訴 LLM 不要補。門檻只是第一道。</p></div>
+      <div class="panel"><h3>換模型就要重新校正</h3><p style="margin:0">餘弦分數是相對的，不同模型的 0.6 意義完全不同。門檻屬於「模型＋切塊方式」這一組；ticket 16 因為評估結果把預設切塊改成 fixed，兩種索引各有自己的 collection，可並存。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 16 ============ -->
+<section class="band alt" id="t16">
+  <div class="in">
+    <div class="sec-head"><span class="tno">Ticket 16</span><div><h2>MVP 整合：四個工具串成一次診斷，再讓陌生人跑得起來</h2><p class="lede">這張票幾乎沒有新程式：改的是 server 的總說明、一個切塊設定，以及 README。重點是驗收，而且是驗收「一個會變動的 Agent 行為」。</p></div></div>
+
+    <div class="grid2" style="align-items:start">
+      <div class="panel">
+        <h3>① 重播真實對話：「3 號機良率下降，可能是什麼原因？」</h3>
+        <p class="note">資料來自 2026-12-10 在 Claude Desktop 的逐字稿（<code>docs/demo/cross-tool-qa.md</code>）。依序點四步，看前一步的輸出怎麼決定下一步。</p>
+        <div class="btnrow" id="cs">
+          <button class="btn" data-i="0" aria-pressed="true">1 比較故障率</button>
+          <button class="btn" data-i="1" aria-pressed="false">2 故障模式</button>
+          <button class="btn" data-i="2" aria-pressed="false">3 目前風險</button>
+          <button class="btn" data-i="3" aria-pressed="false">4 查 SOP</button>
+        </div>
+        <div id="csOut"></div>
+      </div>
+      <div class="panel">
+        <h3>② 為什麼要「跨機台」比較</h3>
+        <p class="note">同一份逐字稿的前半／後半故障率。切換看法，注意結論怎麼變。</p>
+        <div class="btnrow" id="cv">
+          <button class="btn" data-m="solo" aria-pressed="true">只看 3 號機前後</button>
+          <button class="btn" data-m="both" aria-pressed="false">加上其他機台</button>
+        </div>
+        <div class="fig" id="cfig" style="min-height:230px"></div>
+        <p id="cnote" style="margin:0"></p>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px;align-items:start">
+      <div class="panel">
+        <h3>③ 驗收：找出引用的錯誤</h3>
+        <p class="note">逐字稿的追問回答有一句引用 EQP-003〈異常處理〉的話。先看原文的兩列，再判斷句子的三個片段各來自哪一列。</p>
+        <table class="rows3">
+          <thead><tr><th>列</th><th>現象</th><th>處置方式（節錄）</th></tr></thead>
+          <tbody>
+            <tr><td><b>A</b></td><td>風險分數超過判定門檻，但分流表四項都正常</td><td>加強監看該機台並<b>縮短巡檢間隔</b>；不需要立即停機</td></tr>
+            <tr><td><b>B</b></td><td>某台機台的故障率持續高於其他機台</td><td>比對各機台趨勢；由<b>製程工程師調查保養紀錄</b>；必要時停機大保養</td></tr>
+          </tbody>
+        </table>
+        <div class="quote" style="margin:12px 0 4px">「風險分數沒超過門檻，但<b>故障率持續偏高</b>時，要<b>縮短巡檢間隔</b>，並請<b>製程工程師查保養紀錄</b>。」</div>
+        <div id="pcs"></div>
+        <div id="pcOut"></div>
+      </div>
+      <div class="panel">
+        <h3>④ 驗收清單：第 1 輪達成幾點</h3>
+        <ul class="steps" id="five"></ul>
+        <p class="note" style="margin:12px 0 0">做得好的地方：把「良率」換成「故障率」並說明兩者不同、用同一時段跨機台比較、找出其他機台後半變好的原因（HDF 消失）。要改進的：第 1 輪沒主動看風險；SOP 引用大多集中在 DRL-001。</p>
+      </div>
+    </div>
+
+    <div class="grid2" style="margin-top:20px;align-items:start">
+      <div class="panel">
+        <h3>⑤ 公開前檢查：為什麼要掃整段歷史</h3>
+        <p class="note">D42：MVP 完成才公開。git 歷史不會忘，所以掃的是全部 commit，也包含作者資訊。</p>
+        <div class="btnrow" id="scan">
+          <button class="btn" data-m="files" aria-pressed="true">只掃最新的檔案內容</button>
+          <button class="btn" data-m="all" aria-pressed="false">掃全部 85 個 commit＋作者資訊</button>
+        </div>
+        <div id="scanOut"></div>
+      </div>
+      <div class="panel">
+        <h3>⑥ 陌生人照 README 能跑嗎：自己走一遍</h3>
+        <p class="note">README 開頭的〈從零開始：完整流程總覽〉。完成一步就勾一下，每步都有「完成的判斷」。進度只存在你的瀏覽器。</p>
+        <div class="prog"><b id="rp"></b></div>
+        <div class="note" id="rpt" style="margin-bottom:6px"></div>
+        <div id="rd"></div>
+      </div>
+    </div>
+
+    <div class="grid3" style="margin-top:20px">
+      <div class="panel"><h3>為什麼不做 diagnose 工具</h3><p style="margin:0">那會把診斷邏輯寫死，只能回答事先想到的原因，也看不出推理過程。四個基本工具讓 LLM 依問題調整，每一步都看得到、可以檢查。要可重現的固定流程（例如每日異常摘要），是 ticket 21 用 n8n 做的事。</p></div>
+      <div class="panel"><h3>「良率」要先定義</h3><p style="margin:0">AI4I 沒有良品／不良品，只有機台故障。server 說明把「良率」定義成「沒有發生機台故障的讀值比例」，LLM 才會用對欄位，也誠實說明這是轉換過的定義。</p></div>
+      <div class="panel"><h3>情境是設計出來的</h3><p style="margin:0">「3 號機後段故障率上升」是模擬欄位的分配規則造出來的（ADR-003）。展示時當成「工具能不能把問題查清楚」的測試案例，而不是資料發現，回答裡也要說明。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band hero" style="padding-top:clamp(32px,5vw,56px)">
+  <div class="in">
+    <h2 style="margin-bottom:20px">面試時的一句話版本</h2>
+    <div class="one">
+      <div><b>14</b>預測拆成「查現況」和「做假設」兩個工具，用說明互相指路、結果自帶 hypothetical 標記；一律經預測 API，MCP server 不載入模型。</div>
+      <div><b>15</b>向量檢索一定回傳最近的 5 段，所以在工具裡用評估題組校正的相似度門檻擋掉不相關的，空結果當成答案回傳，並要求引用 doc_id 與章節。</div>
+      <div><b>16</b>四個工具各做一件事，組合方式寫在 server 說明裡；Agent 行為用逐字稿加五點檢核驗收，並且在公開前掃描整段 git 歷史。</div>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const observe=(el,fn)=>{const ro=new ResizeObserver(fn);ro.observe(el);return ro;};
+
+/* ---------- hero board ---------- */
+const NODES={
+  user:{t:'使用者',s:'Claude Desktop',k:'16'},
+  mcp:{t:'MCP server',s:'4 個工具',k:'14 15 16'},
+  db:{t:'MySQL',s:'唯讀帳號',k:'14 16'},
+  api:{t:'預測 API',s:'/predict',k:'14 16'},
+  qd:{t:'Qdrant',s:'Ollama 向量',k:'15 16'}
+};
+const POS={
+  w:{user:[.1,.5],mcp:[.38,.5],db:[.8,.15],api:[.8,.5],qd:[.8,.85]},
+  n:{user:[.5,.08],mcp:[.5,.3],db:[.2,.6],api:[.8,.6],qd:[.5,.9]}
+};
+const EDGES=[
+  {k:'16',lab:'16',w:[[.1,.5],[.38,.5]],lw:0,n:[[.5,.08],[.5,.3]],ln:0},
+  {k:'14 16',lab:'13・14',w:[[.38,.5],[.58,.5],[.58,.15],[.8,.15]],lw:2,n:[[.5,.3],[.5,.45],[.2,.45],[.2,.6]],ln:2},
+  {k:'14 16',lab:'14',w:[[.38,.5],[.58,.5],[.8,.5]],lw:1,n:[[.5,.3],[.5,.45],[.8,.45],[.8,.6]],ln:2},
+  {k:'15 16',lab:'15',w:[[.38,.5],[.58,.5],[.58,.85],[.8,.85]],lw:2,n:[[.5,.3],[.5,.9]],ln:0}
+];
+const CAP={
+  all:'<b>14</b> 讓 MCP server 多兩個預測工具；<b>15</b> 多一個查 SOP 的工具；<b>16</b> 把四個工具串起來回答一個真實問題。中間的 MCP server 本身沒有 LLM，也不載入模型，它只是一組寫得很清楚的工具。',
+  '14':'<b>14</b> 的工具往兩個方向伸：用唯讀帳號從 MySQL 撈某台機台的最新讀值，再把讀值交給預測 API 的 <code>/predict</code>。模型在 API 裡，不在 MCP server。',
+  '15':'<b>15</b> 的 <code>search_sop</code> 往 Qdrant 伸：把問題轉成向量、找最近的段落，低於門檻的丟掉。Qdrant 和 Ollama 沒開時回可讀的錯誤。',
+  '16':'<b>16</b> 不新增線路，而是從左邊的使用者開始，讓 Claude 自己決定走哪幾條：先 MySQL 比較，再 API 看風險，最後 Qdrant 找 SOP。順序是 LLM 現場推理的結果。'
+};
+let sel='all';
+const board=$('#board');
+const on=k=>sel==='all'||k.split(' ').includes(sel);
+function drawBoard(){
+  const W=board.clientWidth,H=board.clientHeight;if(!W||!H)return;
+  const L=W<640?'n':'w',P=POS[L];
+  const nw=L==='n'?Math.min(W*.35,170):Math.min(W*.19,180),nh=L==='n'?56:64;
+  const px=([x,y])=>[x*W,y*H];
+  let traces='',sigs='',pills='',nodes='';
+  EDGES.forEach((e,i)=>{
+    const o=on(e.k)?1:.15;
+    const pts=e[L].map(px);const d='M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L');
+    let len=0;for(let j=1;j<pts.length;j++)len+=Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]);
+    traces+=`<path class="tr" style="opacity:${o}" d="${d}"/>`;
+    if(!RM&&on(e.k))for(let r=0;r<2;r++)sigs+=`<circle class="sig" r="4.5"><animateMotion dur="${(len/90).toFixed(2)}s" begin="-${(r*len/180+i*.3+.01).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`;
+    const li=L==='n'?e.ln:e.lw;
+    if(e.lab&&li!=null){const a=pts[li],b=pts[li+1],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,pw=[...e.lab].reduce((s,c)=>s+(c.charCodeAt(0)>255?14:8),0)+14;
+      pills+=`<g class="pill" style="opacity:${on(e.k)?1:.25}"><rect x="${mx-pw/2}" y="${my-11}" width="${pw}" height="22" rx="11"/><text x="${mx}" y="${my+4.5}" text-anchor="middle">${e.lab}</text></g>`;}
+  });
+  for(const [id,n] of Object.entries(NODES)){
+    const [cx,cy]=px(P[id]);const x=cx-nw/2,y=cy-nh/2;
+    let pads='';for(let j=0;j<4;j++){const yy=y+12+j*(nh-24)/3;pads+=`<rect class="pad" x="${x-5}" y="${yy-2.5}" width="5" height="5"/><rect class="pad" x="${x+nw}" y="${yy-2.5}" width="5" height="5"/>`;}
+    nodes+=`<g class="nd" style="opacity:${on(n.k)?1:.3}">${pads}<rect class="ch" x="${x}" y="${y}" width="${nw}" height="${nh}" rx="5"/><circle cx="${x+10}" cy="${y+10}" r="2.5" fill="#6d927c"/><text class="t" x="${cx}" y="${cy-3}" text-anchor="middle">${n.t}</text><text class="s" x="${cx}" y="${cy+17}" text-anchor="middle">${n.s}</text></g>`;
+  }
+  board.innerHTML=`<svg aria-label="MCP server 與三個後端的連線示意圖">${traces}${sigs}${pills}${nodes}</svg>`;
+}
+observe(board,drawBoard);
+function setSel(k){sel=k;document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));$('#cap').innerHTML=CAP[k];drawBoard();}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setSel(b.dataset.k);});
+setSel('all');
+
+/* ======================= 14 ======================= */
+const API_ERR='The prediction API at http://127.0.0.1:8000 is not reachable (ConnectError). It is probably not running. Start it with `docker compose --profile api up -d` (or `uvicorn api.main:app`), or set API_URL in .env if it runs elsewhere.';
+const PQ=[
+  {q:'3 號機現在風險高嗎？',
+   calls:[{tool:'predict_machine_risk',args:'{"machine_id": 3}',api:1,res:'summary：最新一筆機率 0.0000，低於門檻 0.2000；最近 10 筆有 0 筆超過；model_version、期間、每筆機率都在結果裡'}],
+   why:'問的是真實機台的現況，所以用查現況的工具。輸入只有兩個整數，讀值由 server 自己用唯讀帳號撈。回答要以 latest 為主，並說出門檻是成本法（偏低、會多抓）。'},
+  {q:'如果扭力 60 Nm、轉速 1300 rpm 會怎樣？',
+   calls:[{tool:'predict_machine_risk',args:'{"machine_id": 3, "last_n": 1}',api:1,res:'拿到一筆真實讀值，補齊另外 4 個欄位（也可以用 query_sql，或直接問使用者）'},
+          {tool:'predict',args:'{"readings":[{"quality_type":"M", "air_temp_k":…, "process_temp_k":…, "rotational_speed_rpm":1300, "torque_nm":60, "tool_wear_min":…}]}',api:1,res:'hypothetical: true；failure_probability 與是否超過門檻。回答要說出其餘欄位是假設的哪些值'}],
+   why:'使用者只給兩個欄位，但 predict 要 6 個欄位缺一不可。工具不自己補值（補什麼都是在替使用者做假設），而是在說明裡教 LLM 去拿或去問，並在回答裡說明。'},
+  {q:'3 號機最近一週的故障率是多少？',
+   calls:[{tool:'query_sql',args:'SELECT COUNT(*), SUM(machine_failure) FROM sensor_readings WHERE machine_id = 3 …',api:0,res:'歷史統計，直接用 SQL 回答，不需要預測，也跟預測 API 有沒有開無關'}],
+   why:'「故障率」是已發生事件的統計，不是預測。高頻的「現況風險」有專用工具，長尾的統計問題交給通用的 query_sql。'},
+  {q:'3 號機換新刀（磨耗 0）風險會降多少？',
+   calls:[{tool:'predict_machine_risk',args:'{"machine_id": 3, "last_n": 1}',api:1,res:'現況：latest 的完整讀值和機率'},
+          {tool:'predict',args:'{"readings":[<latest 讀值，tool_wear_min 改成 0>]}',api:1,res:'假設：換新刀後的機率，標示 hypothetical: true'}],
+   why:'兩個工具互相指路的用意就在這裡：先查現況，再把其中一個欄位改掉做假設，比較兩個機率，並明說後者是假設。'}
+];
+let pqi=0;
+function drawPQ(){
+  const down=$('#apiDown').checked,q=PQ[pqi];
+  $('#pq').innerHTML=PQ.map((x,i)=>`<button class="btn" data-i="${i}" aria-pressed="${i===pqi}">${esc(x.q)}</button>`).join('');
+  $('#pqTitle').textContent='LLM 的呼叫：'+q.q;
+  let failed=false,html='';
+  q.calls.forEach((c,i)=>{
+    let cls,res;
+    if(failed){cls='skip';res='沒有執行（前一步失敗）';}
+    else if(c.api&&down){cls='err';failed=true;res='isError: true → '+API_ERR;}
+    else{cls='ok';res=c.res;}
+    html+=`<li class="${cls}"><span class="tool">${i+1}. ${c.tool}</span><div class="args">${esc(c.args)}</div><div class="res">${esc(res)}</div></li>`;
+  });
+  $('#pqSteps').innerHTML=html;
+  $('#pqWhy').innerHTML=failed
+    ?'<b>LLM 拿到的是一段可轉述的原因，不是 traceback</b>：它能告訴使用者「預測 API 沒啟動，請執行 docker compose --profile api up -d」，或改用 <code>query_sql</code> 回答歷史故障率。每次呼叫（成功或失敗）都寫一行 JSON 到 <code>logs/&lt;工具名&gt;.log</code>。'
+    :esc(q.why);
+}
+$('#pq').addEventListener('click',e=>{const b=e.target.closest('button');if(b){pqi=+b.dataset.i;drawPQ();}});
+$('#apiDown').addEventListener('change',drawPQ);
+drawPQ();
+
+/* 14 validation */
+const FIELDS=['quality_type','air_temp_k','process_temp_k','rotational_speed_rpm','torque_nm','tool_wear_min'];
+const have=Object.fromEntries(FIELDS.map(f=>[f,true]));
+function drawFields(){$('#vfields').innerHTML=FIELDS.map(f=>`<button class="chip" data-f="${f}" aria-pressed="${have[f]}">${f}</button>`).join('');}
+function validate(){
+  const m=+$('#vm').value,l=+$('#vl').value,r=+$('#vr').value,out=[];
+  const row=(ok,tool,msg)=>`<div class="verdict ${ok?'ok':'bad'}"><b>${tool}</b> ${ok?'<span class="badge b-ok">通過</span>':'<span class="badge b-bad">被 Schema 擋下，沒進到程式</span>'}<br><span class="mono" style="font-size:13px">${esc(msg)}</span></div>`;
+  const e1=[];
+  if(!Number.isInteger(m))e1.push('machine_id Input should be a valid integer');
+  else if(m<1)e1.push('machine_id Input should be greater than or equal to 1');
+  else if(m>10)e1.push('machine_id Input should be less than or equal to 10');
+  if(!Number.isInteger(l))e1.push('last_n Input should be a valid integer');
+  else if(l<1)e1.push('last_n Input should be greater than or equal to 1');
+  else if(l>50)e1.push('last_n Input should be less than or equal to 50');
+  out.push(row(!e1.length,'predict_machine_risk',e1.length?e1.join('；'):`撈機台 ${m} 最新 ${l} 筆讀值，一次送 /predict`));
+  const e2=[];
+  if(!Number.isInteger(r))e2.push('readings Input should be a valid list');
+  else if(r<1)e2.push('readings List should have at least 1 item after validation, not '+r);
+  else if(r>20)e2.push('readings List should have at most 20 items after validation, not '+r);
+  else{FIELDS.filter(f=>!have[f]).forEach(f=>{for(let i=0;i<Math.min(r,2);i++)e2.push(`readings.${i}.${f} Field required`);});
+    if(r>2&&FIELDS.some(f=>!have[f]))e2.push('（其餘筆數同樣缺欄位）');}
+  out.push(row(!e2.length,'predict',e2.length?e2.join('；'):`${r} 筆假設讀值送 /predict，結果標示 hypothetical: true`));
+  $('#vout').innerHTML=out.join('');
+}
+$('#vfields').addEventListener('click',e=>{const b=e.target.closest('button');if(b){have[b.dataset.f]=!have[b.dataset.f];drawFields();validate();}});
+['#vm','#vl','#vr'].forEach(s=>$(s).addEventListener('input',validate));
+drawFields();validate();
+
+/* 14 latest vs last_n */
+const PROBS=[.0004,.0009,.0003,.0013,.0006,.0010,.0005,.0012,.0007,.0002,.0011,.0008,.0004,.0013,1.0,.0006,.0009,.0003,.0010,.0005];
+const THR=0.20;
+const rfig=$('#rfig');
+function drawR(){
+  const n=+$('#ln').value;$('#lnv').textContent=n+' 筆';
+  const used=PROBS.slice(PROBS.length-n),latest=used[used.length-1],mx=Math.max(...used),mean=used.reduce((a,b)=>a+b,0)/n,fl=used.filter(p=>p>=THR).length;
+  $('#rkv').innerHTML=`<div><small>latest 最新一筆</small><strong>${(latest*100).toFixed(2)}%</strong></div><div><small>max 最高一筆</small><strong>${(mx*100).toFixed(2)}%</strong></div><div><small>mean 平均</small><strong>${(mean*100).toFixed(1)}%</strong></div><div><small>flagged 超過門檻</small><strong>${fl} / ${n}</strong></div>`;
+  $('#rnote').innerHTML=fl?`最新一筆低於門檻 ${THR.toFixed(2)}，但<b>最近 ${n} 筆有 ${fl} 筆超過</b>。回答要以 latest 為主，再說出趨勢；「超過」代表該去檢查，不代表一定會壞。`:`最近 ${n} 筆都低於門檻 ${THR.toFixed(2)}。<span class="note">把 last_n 拉到 6 以上，會把那一筆標記納入。</span>`;
+  const W=rfig.clientWidth,H=rfig.clientHeight;if(!W)return;
+  const ml=34,mr=8,mt=10,mb=22,bw=(W-ml-mr)/PROBS.length,y=v=>mt+(1-v)*(H-mt-mb);
+  let s='';[0,.2,.5,1].forEach(v=>{s+=`<line x1="${ml}" x2="${W-mr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${ml-6}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${v}</text>`;});
+  s+=`<line x1="${ml}" x2="${W-mr}" y1="${y(THR)}" y2="${y(THR)}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W-mr}" y="${y(THR)-4}" text-anchor="end" font-size="12" fill="var(--bad)">門檻 0.20</text>`;
+  PROBS.forEach((p,i)=>{const inUse=i>=PROBS.length-n,h=Math.max(2,(H-mt-mb)*p);const c=p>=THR?'var(--bad)':'var(--cu)';
+    s+=`<rect x="${ml+i*bw+2}" y="${H-mb-h}" width="${Math.max(2,bw-4)}" height="${h}" rx="2" fill="${inUse?c:'var(--mute)'}" opacity="${inUse?1:.35}"/>`;});
+  s+=`<text x="${ml}" y="${H-5}" font-size="12" fill="var(--mute)">舊</text><text x="${W-mr}" y="${H-5}" text-anchor="end" font-size="12" fill="var(--mute)">新 →</text>`;
+  rfig.innerHTML=`<svg aria-label="最近 20 筆讀值的失效機率">${s}</svg>`;
+}
+$('#ln').addEventListener('input',drawR);observe(rfig,drawR);
+
+/* ======================= 15 ======================= */
+const POSV=[.5574,.6051,.6240,.6420,.6590,.6710,.6820,.6930,.7040,.7100,.7140,.7300,.7390,.7470,.7570,.7650,.7740,.7840,.7940,.8036];
+const NEGV=[.5662,.5790,.5921,.6180,.6410,.6594,.6812,.7058];
+const thFig=$('#thfig');
+function drawTh(){
+  const t=+$('#th').value;$('#thv').textContent=t.toFixed(3);
+  const kept=POSV.filter(v=>v>=t).length,rej=NEGV.filter(v=>v<t).length,ok=kept/POSV.length>=.95;
+  $('#thnote').innerHTML=`留下正例 <b>${kept} / 20</b>，擋掉負例 <b>${rej} / 8</b>。 `+(ok?'<span class="badge b-ok">符合「至少保留 95% 正例」</span>':'<span class="badge b-bad">漏掉太多有答案的問題</span>')+'<br><span class="note">規則：在保留至少 95% 正例的門檻裡，選擋掉最多負例的。真實結果是 0.60：19／20 與 3／8。兩個分佈重疊，沒有任何門檻能同時保留全部正例、擋掉全部負例。</span>';
+  drawSq();
+  const W=thFig.clientWidth,H=thFig.clientHeight;if(!W)return;
+  const ml=12,mr=12,lo=.5,hi=.85,x=v=>ml+(v-lo)/(hi-lo)*(W-ml-mr);
+  let s=`<rect x="${x(t)}" y="8" width="${Math.max(0,W-mr-x(t))}" height="${H-36}" fill="var(--okbg)"/><line x1="${x(t)}" x2="${x(t)}" y1="4" y2="${H-28}" stroke="var(--ink)" stroke-width="2"/>`;
+  s+=`<text x="${x(t)+(x(t)>W-90?-6:6)}" y="20" text-anchor="${x(t)>W-90?'end':'start'}" font-size="13" fill="var(--ink)">通過 →</text>`;
+  s+=`<text x="${ml}" y="20" font-size="12" fill="var(--mute)">有答案</text><text x="${ml}" y="${H-62}" font-size="12" fill="var(--mute)">答不了</text>`;
+  POSV.forEach((v,i)=>{s+=`<circle cx="${x(v)}" cy="${36+(i%4)*11}" r="5" fill="${v>=t?'var(--cu)':'var(--mute)'}"/>`;});
+  NEGV.forEach((v,i)=>{const cx=x(v),cy=H-50+(i%2)*12,c=v<t?'var(--mute)':'var(--bad)';s+=`<path d="M${cx-5} ${cy-5}L${cx+5} ${cy+5}M${cx+5} ${cy-5}L${cx-5} ${cy+5}" stroke="${c}" stroke-width="2.2"/>`;});
+  for(let v=.5;v<=.851;v+=.05)s+=`<text x="${x(v)}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mute)">${v.toFixed(2)}</text>`;
+  thFig.innerHTML=`<svg aria-label="門檻校正示意">${s}</svg>`;
+}
+$('#th').addEventListener('input',drawTh);observe(thFig,drawTh);
+
+const SQS=[
+  {q:'鑽針斷了怎麼辦',s:.7465,real:1,top:'DRL-001〈作業步驟〉',note:'真實分數（標題切塊 × granite，你本機的第 1 名）'},
+  {q:'主軸過熱要做什麼？',s:.7212,top:'EQP-001〈異常處理〉',note:'示意分數'},
+  {q:'公司的請假流程是什麼？',s:.6410,top:'QA-001〈作業步驟〉',note:'示意分數：同樣是「流程」「申請」用詞的近領域問題'},
+  {q:'員工餐廳今天的午餐是什麼？',s:.5662,top:'—',note:'示意分數：明顯無關'}
+];
+let sqi=0;
+function drawSq(){
+  const t=+$('#th').value,q=SQS[sqi];
+  $('#sq').innerHTML=SQS.map((x,i)=>`<button class="btn" data-i="${i}" aria-pressed="${i===sqi}">${esc(x.q)} <span class="note">（${x.s.toFixed(4)}${x.real?'・真實':'・示意'}）</span></button>`).join('');
+  const pass=q.s>=t;
+  $('#sqst').innerHTML=(pass?`<span style="color:var(--ok)">found: 5</span>`:`<span style="color:var(--warn)">found: 0</span>`)+' <span class="badge b-mute">isError: false</span>';
+  $('#sqst').style.color='';
+  $('#sqres').textContent=pass
+    ?`{ "min_score": ${t.toFixed(3)},\n  "found": 5,\n  "results": [ { "rank": 1, "cite_as": "${q.top}", "score": ${q.s.toFixed(4)}, "text": "…" }, … ],\n  "instruction": "Answer only from these passages and cite each point with its doc_id and section (cite_as)." }\n\n`+(q.s<.7?'⚠ 這題分數只比門檻高一點。近領域的問題會被放行，要靠工具說明（只根據段落回答、每點引用）和 LLM 讀內容自己判斷。':'')
+    :`{ "min_score": ${t.toFixed(3)},\n  "found": 0,\n  "message": "找不到足夠相關的段落: no SOP passage scored at least ${t.toFixed(3)}. The SOPs do not cover this question; say so instead of answering from general knowledge." }\n\n→ LLM 應回答「SOP 沒有涵蓋這個問題」，而不是用一般知識補。`;
+}
+$('#sq').addEventListener('click',e=>{const b=e.target.closest('button');if(b){sqi=+b.dataset.i;drawSq();}});
+
+const DOCS=[['DRL-001','鑽孔作業與鑽針壽命管理',['TWF','OSF']],['EQP-001','主軸散熱與冷卻系統點檢',['HDF']],['EQP-002','主軸功率與扭力異常處置',['PWF']],['EQP-003','設備通用保養與不明原因停機處置',['RNF','GENERAL']],['QA-001','SPC 管制圖判讀與 OCAP 異常處置計畫',['PWF','GENERAL']]];
+let ffv='';
+function drawF(){
+  const opts=[['','不過濾'],['HDF','HDF'],['TWF','TWF'],['GENERAL','GENERAL']];
+  $('#ff').innerHTML=opts.map(([v,l])=>`<button class="btn" data-v="${v}" aria-pressed="${v===ffv}">related_failure：${l}</button>`).join('');
+  const keep=DOCS.filter(d=>!ffv||d[2].includes(ffv)),has=keep.some(d=>d[0]==='EQP-001');
+  $('#fout').innerHTML=`<p class="note" style="margin:0 0 6px">問題：「主軸過熱要做什麼？」（答案在 EQP-001，它標的是 HDF）</p>`
+   +`<table class="rows3"><tbody>${DOCS.map(d=>`<tr style="opacity:${keep.includes(d)?1:.35}"><td class="mono">${d[0]}</td><td>${esc(d[1])}</td><td class="mono">${d[2].join(', ')}</td><td>${keep.includes(d)?'留下':'濾掉'}</td></tr>`).join('')}</tbody></table>`
+   +`<div class="verdict ${has?'ok':'bad'}">${has?'EQP-001 還在候選裡，答案找得到。':'EQP-001 被濾掉了：只會拿到不相關文件的段落，或空結果。工具的說明寫「不確定就不要用過濾」，空結果時也提示「拿掉過濾再試」。'}</div>`;
+}
+$('#ff').addEventListener('click',e=>{const b=e.target.closest('button');if(b){ffv=b.dataset.v;drawF();}});
+drawF();
+
+const SVS=[
+  {l:'都正常',st:'ok',r:'found: 5（見上方）'},
+  {l:'Qdrant 沒開',st:'err',r:'SOP search failed: 無法連線到 Qdrant（…）：…。請先啟動：docker compose --profile rag up -d'},
+  {l:'Ollama 沒開',st:'err',r:'SOP search failed: 無法連線到 Ollama（…）：…。請先啟動：…'},
+  {l:'索引沒建',st:'err',r:'SOP search failed: 尚未建立索引 …：請先執行 python -m rag.index --chunking fixed'},
+  {l:'SOP_MIN_SCORE=high',st:'err',r:'設定錯誤只讓 search_sop 回錯誤：query_sql 和預測工具照常可用（server 不會因此起不來）'}
+];
+let svi=0;
+function drawSv(){
+  $('#sv').innerHTML=SVS.map((x,i)=>`<button class="btn" data-i="${i}" aria-pressed="${i===svi}">${esc(x.l)}</button>`).join('');
+  const x=SVS[svi];$('#svst').textContent=x.st==='ok'?'ok':'isError: true';$('#svst').style.color=x.st==='ok'?'var(--ok)':'var(--bad)';$('#svres').textContent=x.r;
+}
+$('#sv').addEventListener('click',e=>{const b=e.target.closest('button');if(b){svi=+b.dataset.i;drawSv();}});
+drawSv();drawTh();
+
+/* ======================= 16 ======================= */
+const CS=[
+  {tool:'query_sql',tag:'第 1 輪有做',args:'-- 同一時段，3 號機 vs 其他機台，前半／後半（以 udi 5000 切開）的故障率',
+   table:[['','前半','後半'],['3 號機故障率','4.3%','5.3%'],['其他機台故障率','4.8%','1.7%']],
+   next:'後半 3 號機 5.3%，其他機台只有 1.7%：3 號機確實異常。但「後半全廠都在變好」是怎麼回事？下一步查故障模式。'},
+  {tool:'query_sql',tag:'第 1 輪有做',args:'-- 3 號機各故障模式的筆數，以及背後的感測值',
+   table:[['3 號機','前半','後半'],['過載 OSF','6','15'],['刀具磨耗 TWF','2','8'],['電源 PWF','4','8'],['散熱 HDF','10','0']],
+   next:'OSF 增加最多，是主要故障模式 → 下一步用它當 SOP 的過濾條件。其他機台後半變好，是因為 HDF 整個消失（全廠平均溫差從約 9.6 K 升到 10.4 K）。一次故障可同時標記多個模式，所以三項加起來可以大於故障數。'},
+  {tool:'predict_machine_risk',tag:'第 1 輪漏了，追問才補',args:'{"machine_id": 3, "last_n": 20}',
+   table:[['項目','結果'],['最新一筆（10/07 22:31）','0.00%，低於門檻 0.20'],['最近 20 筆','1 筆被標記（100%，真的故障），其餘最高 0.13%'],['平均','約 5%']],
+   next:'單看「現在」沒有立即風險，但風險分數只看單筆，看不出趨勢。要把它跟第 1 步的故障率趨勢一起講。'},
+  {tool:'search_sop',tag:'第 1 輪有做',args:'{"question": "…過載（OSF）怎麼處置", "related_failure": "OSF"}  （參數示意；真實參數在 logs/search_sop.log）',
+   table:[['引用','內容'],['DRL-001〈異常處理〉','舊鑽針遇到高扭力；品質等級改變後沒重查扭力上限；磨耗 180 分鐘要換'],['EQP-003〈異常處理〉','某台機台故障率持續高於其他機台：比對趨勢、製程工程師查保養紀錄'],['EQP-002','提到文件，但沒有引用章節']],
+   next:'最後彙整：數字來自工具結果、處置來自 SOP 並附出處、說明模擬情境。'}
+];
+let csi=0;
+function drawCs(){
+  document.querySelectorAll('#cs .btn').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===csi));
+  const s=CS[csi];
+  $('#csOut').innerHTML=`<div class="mono" style="font-weight:700;margin-bottom:4px">${s.tool} <span class="badge ${s.tag.includes('漏')?'b-bad':'b-ok'}">${s.tag}</span></div><div class="args mono" style="font-size:13px;color:var(--mute);overflow-wrap:anywhere;margin-bottom:8px">${esc(s.args)}</div>`
+   +`<div class="scroll"><table class="rows3"><tbody>${s.table.map((r,i)=>`<tr>${r.map(c=>i===0?`<th>${esc(c)}</th>`:`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+   +`<div class="verdict ok" style="margin-top:10px"><b>下一步用到什麼：</b>${esc(s.next)}</div>`;
+}
+$('#cs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){csi=+b.dataset.i;drawCs();}});
+drawCs();
+
+let cvm='solo';
+const cfig=$('#cfig');
+function drawC(){
+  document.querySelectorAll('#cv .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===cvm));
+  const W=cfig.clientWidth,H=cfig.clientHeight;if(!W)return;
+  const ml=36,mr=8,mt=12,mb=44,max=6,y=v=>mt+(1-v/max)*(H-mt-mb);
+  let s='';[0,2,4,6].forEach(v=>{s+=`<line x1="${ml}" x2="${W-mr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${ml-6}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${v}%</text>`;});
+  const groups=cvm==='solo'?[['3 號機',[4.3,5.3],'var(--cu)']]:[['3 號機',[4.3,5.3],'var(--cu)'],['其他機台',[4.8,1.7],'var(--mute)']];
+  const gw=(W-ml-mr)/groups.length;
+  groups.forEach(([n,v,c],gi)=>{
+    const bw=Math.min(54,gw/3.2),cx=ml+gw*gi+gw/2;
+    v.forEach((val,i)=>{const x=cx+(i?6:-bw-6),h=(H-mt-mb)*val/max;
+      s+=`<rect x="${x}" y="${H-mb-h}" width="${bw}" height="${h}" rx="3" fill="${c}"/><text x="${x+bw/2}" y="${H-mb-h-5}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${val}%</text><text x="${x+bw/2}" y="${H-mb+15}" text-anchor="middle" font-size="12" fill="var(--mute)">${i?'後半':'前半'}</text>`;});
+    s+=`<text x="${cx}" y="${H-8}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)">${n}</text>`;});
+  cfig.innerHTML=`<svg aria-label="前後半故障率比較">${s}</svg>`;
+  $('#cnote').innerHTML=cvm==='solo'
+    ?'只看 3 號機：4.3% → 5.3%，<b>只上升約 1 個百分點</b>，很容易得出「3 號機沒什麼變化」的結論。'
+    :'加上其他機台：後段全廠都在變好（其他機台 4.8% → 1.7%），3 號機卻沒有跟著下降，後半是其他機台的 3 倍多。這個陷阱已寫進 server 的說明：要比同一時段的各機台，不能只看自己的前後。';
+}
+$('#cv').addEventListener('click',e=>{const b=e.target.closest('button');if(b){cvm=b.dataset.m;drawC();}});
+observe(cfig,drawC);
+
+const PCS=[['故障率持續偏高','B'],['縮短巡檢間隔','A'],['請製程工程師查保養紀錄','B']];
+const pa=[null,null,null];
+function drawPc(){
+  $('#pcs').innerHTML=PCS.map((p,i)=>`<div class="piece"><span>「${esc(p[0])}」屬於哪一列？</span><div class="seg" data-i="${i}">${['A','B'].map(r=>`<button data-r="${r}" aria-pressed="${pa[i]===r}">${r}</button>`).join('')}</div></div>`).join('');
+  if(pa.some(x=>x==null)){$('#pcOut').innerHTML='';return;}
+  const right=PCS.every((p,i)=>pa[i]===p[1]);
+  $('#pcOut').innerHTML=right
+   ?`<div class="verdict bad" style="margin-top:10px"><b>你答對了，而且這就是問題所在：</b>句子的條件（故障率持續偏高）來自 B，處置的前半（縮短巡檢間隔）卻來自 A，後半又回到 B。Claude 把兩列合在一起講，而且把 A 的「超過門檻」寫成了「沒超過」。結論方向合理，但引用的條件寫錯了。</div><p class="note" style="margin:8px 0 0">這就是為什麼驗收要「回頭對照原文」：引用格式正確（doc_id＋章節都有），不代表內容引對了。M4 的 client 可以自動檢查引用是否出現在檢索結果裡。</p>`
+   :`<div class="verdict ok" style="margin-top:10px">再對照一次：「縮短巡檢間隔」在 A 列的處置；「製程工程師調查保養紀錄」和「故障率持續高於其他機台」都在 B 列。</div>`;
+}
+$('#pcs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;pa[+b.closest('.seg').dataset.i]=b.dataset.r;drawPc();});
+drawPc();
+
+const FIVE=[['1','跨機台故障率數字（query_sql）','ok','4.3%→5.3% 對 4.8%→1.7%，後半 5.3% 與 docs/schema.md 的 5.32% 一致'],['2','故障模式與讀值（query_sql）','ok','OSF／TWF／PWF／HDF 前後半筆數、平均扭力、磨耗、溫差'],['3','目前風險與門檻（predict_machine_risk）','bad','第 1 輪沒有，追問後才補上：最新一筆 0.00%，低於門檻 0.20'],['4','引用 SOP（doc_id＋章節）','warn','DRL-001、EQP-003 有章節；EQP-002 只提到文件；追問回答的一處條件引錯'],['5','說明模擬情境','ok','「第 4 天起故障刻意集中到 3 號機」「不是對真實設備的診斷」']];
+$('#five').innerHTML=FIVE.map(([n,t,st,d])=>`<li class="${st==='ok'?'ok':st==='bad'?'err':''}" ${st==='warn'?'style="border-color:var(--warn);background:var(--warnbg)"':''}><span class="tool" style="font-family:'Noto Sans TC',sans-serif">${n}. ${esc(t)}</span> <span class="badge ${st==='ok'?'b-ok':st==='bad'?'b-bad':'b-warn'}">${st==='ok'?'達成':st==='bad'?'第 1 輪漏了':'部分'}</span><div class="res" style="margin-top:4px">${esc(d)}</div></li>`).join('');
+
+let scm='files';
+function drawScan(){
+  document.querySelectorAll('#scan .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===scm));
+  $('#scanOut').innerHTML=scm==='files'
+   ?`<table class="rows3"><tbody><tr><td>.env、金鑰格式、含密碼的連線字串</td><td><span class="badge b-ok">0 筆</span></td></tr><tr><td>.env.example 只有假值</td><td><span class="badge b-ok">是</span></td></tr></tbody></table><div class="verdict ok">看起來很乾淨。設計上密碼只放 <code>.env</code>，<code>.gitignore</code> 擋住。</div><div class="verdict bad">但這個掃描<b>看不到</b>commit 的作者資訊，也看不到歷史裡曾經存在、後來刪掉的東西。</div>`
+   :`<table class="rows3"><tbody><tr><td>85 個 commit 的內容與歷史：祕密</td><td><span class="badge b-ok">0 筆</span></td></tr><tr><td>GitHub 網頁產生的 commit 帶有作者 email</td><td><span class="badge b-warn">21 個</span></td></tr></tbody></table><div class="verdict bad">真正會隨 repo 公開的是這 21 個 commit 的<b>作者 email</b>。它不在任何檔案裡，一般的檔案掃描抓不到。</div><div class="verdict ok"><b>決定（做法 A）：</b>在 GitHub 設定隱藏 email，不改寫歷史。<code>.scratch/</code> 保留作為開發紀錄，README〈文件〉加上說明。確認後才加 MIT 授權並公開。</div>`;
+}
+$('#scan').addEventListener('click',e=>{const b=e.target.closest('button');if(b){scm=b.dataset.m;drawScan();}});
+drawScan();
+
+const RD=[
+ ['下載資料','依 docs/data-sources.md 放到 data/raw/ai4i2020.csv','檔案存在'],
+ ['設定 .env','cp .env.example .env，改三個密碼','—'],
+ ['啟動 MySQL','docker compose up -d','docker compose ps 是 healthy'],
+ ['安裝套件','python3 -m venv .venv、pip install -r requirements.txt','—'],
+ ['ETL','python -m etl.load data/raw/ai4i2020.csv','10,000 筆寫入'],
+ ['訓練並選定模型','python -m ml.train、python -m ml.select','models/current.json 出現'],
+ ['預測 API','docker compose --profile api up -d --build','/health 回 "status":"ok"'],
+ ['Qdrant＋Ollama＋SOP 索引','docker compose --profile rag up -d、ollama pull granite-embedding:278m、python -m rag.index','python -m rag.search "鑽針斷了怎麼辦" 第 1 名是 DRL-001'],
+ ['檢索門檻','python -m rag.evaluate，把建議門檻填進 SOP_MIN_SCORE（granite 278m 是 0.60）','—'],
+ ['MCP server','python -m mcp_server.demo，再設定 Claude Desktop','demo 每個工具都回 ok；工具選單有 4 個工具'],
+ ['跨工具問答','python -m mcp_server.demo cross，再在 Claude Desktop 問「3 號機良率下降…」','回答含五點（見上方驗收清單）']
+];
+const KEY='t1416-readme';let done=new Set();
+try{done=new Set(JSON.parse(localStorage.getItem(KEY)||'[]'));}catch(e){}
+function drawRd(){
+  $('#rd').innerHTML=RD.map((r,i)=>`<label class="chk"><input type="checkbox" data-i="${i}" ${done.has(i)?'checked':''}><span>${i+1}. <b>${esc(r[0])}</b><small class="mono" style="font-size:12px;overflow-wrap:anywhere">${esc(r[1])}</small><small>完成的判斷：${esc(r[2])}</small></span></label>`).join('');
+  $('#rp').style.width=(done.size/RD.length*100)+'%';$('#rpt').textContent=`${done.size} / ${RD.length} 步`;
+}
+$('#rd').addEventListener('change',e=>{const c=e.target.closest('input');if(!c)return;const i=+c.dataset.i;c.checked?done.add(i):done.delete(i);try{localStorage.setItem(KEY,JSON.stringify([...done]));}catch(err){}drawRd();});
+drawRd();
+}
+</script>
+</body>
+</html>
