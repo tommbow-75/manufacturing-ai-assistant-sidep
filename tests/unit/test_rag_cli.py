@@ -5,6 +5,8 @@
 
 main() takes the index factory as a parameter: here it returns an index on Qdrant's
 in-memory mode with the fake embedding, shared by both commands within one test.
+Without --chunking both commands use SOP_CHUNKING (ticket 16); the tests below set it to
+heading, so their expected output does not depend on the owner's .env.
 """
 
 import pytest
@@ -53,6 +55,11 @@ TWF：刀具磨耗故障。
 
 - 換針紀錄表。
 """
+
+
+@pytest.fixture(autouse=True)
+def heading_by_default(monkeypatch):
+    monkeypatch.setenv("SOP_CHUNKING", "heading")
 
 
 @pytest.fixture
@@ -173,3 +180,18 @@ def test_bad_filter_values_are_refused_with_exit_code_2(capsys, factory, sop_dir
     code = search_cli.main(["斷針", "--failure", "twf"], index_factory=factory)
     assert code == 2
     assert "related_failure 必須是 TWF、HDF、PWF、OSF、RNF、GENERAL 之一，實際為 'twf'" in capsys.readouterr().err
+
+
+def test_without_chunking_option_both_commands_follow_sop_chunking(capsys, factory, sop_dir, monkeypatch):
+    monkeypatch.setenv("SOP_CHUNKING", "fixed")
+    code, out = run_index(capsys, factory, str(sop_dir))
+    assert code == 0 and "collection sop__fixed__fake-ngram-512" in out
+
+    assert search_cli.main(["鑽針斷針"], index_factory=factory) == 0
+    assert "collection：sop__fixed__fake-ngram-512" in capsys.readouterr().out
+
+
+def test_an_invalid_sop_chunking_is_a_readable_error(capsys, factory, sop_dir, monkeypatch):
+    monkeypatch.setenv("SOP_CHUNKING", "paragraph")
+    assert index_cli.main([str(sop_dir)], index_factory=factory) == 2
+    assert "SOP_CHUNKING must be one of fixed, heading" in capsys.readouterr().err

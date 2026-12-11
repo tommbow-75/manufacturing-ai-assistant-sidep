@@ -32,6 +32,10 @@ DEFAULT_EMBEDDING_MODEL = "granite-embedding:278m"
 # "fake": a deterministic character n-gram hash, no model needed (tests, cloud demos);
 # its scores have no semantic meaning.
 EMBEDDING_PROVIDERS = ("ollama", "fake")
+# SOP chunking methods (rag.chunking.CHUNKERS; a unit test keeps the two in step). search_sop,
+# rag.index and rag.search use SOP_CHUNKING, default fixed: it won the evaluation of ticket 12
+# with granite-embedding:278m (docs/retrieval-eval.md section 6).
+CHUNKING_METHODS = ("fixed", "heading")
 DEFAULT_MCP_LOG_DIR = "logs"     # MCP tool call logs; relative paths start at the project root
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -168,6 +172,8 @@ class RagSettings:
     # search_sop drops chunks scoring below this cosine (D33). Calibrated by the owner with
     # python -m rag.evaluate (ticket 12) for the chosen model; None until filled in.
     sop_min_score: float | None = None
+    # Which index (collection) search_sop, rag.index and rag.search use: one of CHUNKING_METHODS.
+    sop_chunking: str = CHUNKING_METHODS[0]
 
 
 def load_rag_settings(env: Mapping[str, str] | None = None) -> RagSettings:
@@ -184,7 +190,16 @@ def load_rag_settings(env: Mapping[str, str] | None = None) -> RagSettings:
         embedding_model=env.get("EMBEDDING_MODEL", "").strip() or DEFAULT_EMBEDDING_MODEL,
         ollama_base_url=(env.get("OLLAMA_BASE_URL", "").strip() or DEFAULT_OLLAMA_BASE_URL).rstrip("/"),
         sop_min_score=_min_score(env),
+        sop_chunking=_chunking(env),
     )
+
+
+def _chunking(env: Mapping[str, str]) -> str:
+    value = env.get("SOP_CHUNKING", "").strip().lower() or CHUNKING_METHODS[0]
+    if value not in CHUNKING_METHODS:
+        raise ValueError(f"SOP_CHUNKING must be one of {', '.join(CHUNKING_METHODS)}, "
+                         f"got {env['SOP_CHUNKING'].strip()!r}")
+    return value
 
 
 def _min_score(env: Mapping[str, str]) -> float | None:

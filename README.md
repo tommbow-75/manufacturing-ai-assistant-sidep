@@ -4,7 +4,66 @@
 
 以公開製造資料集（AI4I 2020）實作「資料管線 → 預測模型 → API／儀表板 → LLM 助理」的完整流程，情境設定在 PCB／電子製造現場。
 
-> 開發中，目前進度：**M3**（M2 的預測 API、漂移偵測、監控儀表板已完成；SOP 文件、向量檢索與檢索評估見第 12～14 步，MCP server 與 `query_sql` 見第 15 步）。
+> 目前進度：**M3 MVP**。資料管線、預測 API、監控儀表板、SOP 檢索，以及 4 個 MCP 工具都已完成；在 Claude Desktop 問「3 號機良率下降，可能是什麼原因？」，Claude 會組合查資料、跑預測、查 SOP 三種工具來回答。M4（自寫 LLM client、對話紀錄、n8n）開發中。
+
+> ⚠️ **模擬欄位聲明**：AI4I 2020 是合成資料，沒有機台編號與時間。本專案的 `machine_id`、`reading_ts` 是**依固定規則產生的模擬欄位**；「3 號機後段故障率上升」是為了展示跨工具問答**刻意設計的情境**，不是資料本身的發現。感測數值與故障標記都沒有修改。規則見 [`docs/schema.md`](docs/schema.md) 第 4 節、[ADR-003](docs/adr/003-simulated-machine-and-time.md)，以及文末〈關於模擬欄位〉。
+
+## 架構
+
+```mermaid
+flowchart LR
+    CSV["AI4I 2020 CSV<br/>data/raw/"] -->|"python -m etl.load<br/>驗證、退回、品質報告"| DB[("MySQL 8.4<br/>sensor_readings / machines<br/>etl_runs / prediction_logs")]
+    DB -->|"python -m ml.train / ml.select"| MODEL["模型檔<br/>models/（scikit-learn Pipeline）"]
+    MODEL --> API["預測 API（FastAPI）<br/>/predict /health /metrics"]
+    API -->|"每次預測寫紀錄"| DB
+    API --> DASH["監控儀表板（Streamlit）"]
+    DB --> DASH
+    SOP["SOP 文件<br/>data/sop/*.md"] -->|"python -m rag.index<br/>切塊 + embedding"| QD[("Qdrant 向量庫")]
+    OLL["Ollama<br/>granite-embedding:278m"] -.->|embedding| QD
+    subgraph MCP["MCP server（python -m mcp_server，stdio）"]
+        T1["query_sql<br/>唯讀帳號＋SQL 檢查"]
+        T2["predict_machine_risk<br/>predict"]
+        T3["search_sop<br/>相似度門檻＋引用"]
+    end
+    T1 --> DB
+    T2 --> DB
+    T2 --> API
+    T3 --> QD
+    T3 -.-> OLL
+    CD["Claude Desktop<br/>（Windows，透過 wsl 啟動）"] <-->|"MCP（JSON-RPC over stdio）"| MCP
+```
+
+| 元件 | 程式 | 怎麼跑 | 對應步驟 |
+|---|---|---|---|
+| ETL | `etl/` | `python -m etl.load data/raw/ai4i2020.csv` | 第 5 步 |
+| 模型訓練與選擇 | `ml/` | `python -m ml.train`、`python -m ml.select` | 第 6、7 步 |
+| 預測 API | `api/` | `docker compose --profile api up -d` | 第 8、9 步 |
+| 監控儀表板 | `dashboard/` | `docker compose --profile dashboard up -d` | 第 10 步 |
+| SOP 向量索引 | `rag/` | `docker compose --profile rag up -d`、`python -m rag.index` | 第 12～14 步 |
+| MCP server | `mcp_server/` | Claude Desktop 透過 `wsl` 啟動 `python -m mcp_server` | 第 15 步 |
+
+設計決策都記在 [`docs/design-tree.md`](docs/design-tree.md)（D1–D42）和 [`docs/adr/`](docs/adr/)。
+
+## 從零開始：完整流程總覽
+
+在乾淨的環境照下面的順序做，每一步的細節、預期輸出和常見錯誤都在〈快速開始〉對應的編號裡。
+
+| # | 做什麼 | 主要指令 | 完成的判斷 |
+|---|---|---|---|
+| 1 | 下載資料 | 依 `docs/data-sources.md` 放到 `data/raw/ai4i2020.csv` | 檔案存在 |
+| 2 | 設定 `.env` | `cp .env.example .env`，改三個密碼 | — |
+| 3 | 啟動 MySQL | `docker compose up -d` | `docker compose ps` 是 `healthy` |
+| 4 | 安裝套件 | `python3 -m venv .venv`、`source .venv/bin/activate`、`pip install -r requirements.txt` | — |
+| 5 | ETL | `python -m etl.load data/raw/ai4i2020.csv` | 10,000 筆寫入 |
+| 6–7 | 訓練並選定模型 | `python -m ml.train`、`python -m ml.select` | `models/current.json` 出現 |
+| 8 | 預測 API | `docker compose --profile api up -d --build` | `curl http://127.0.0.1:8000/health` 回 `"status":"ok"` |
+| 10 | 儀表板（選用） | `docker compose --profile dashboard up -d --build` | 瀏覽器開 `http://127.0.0.1:8501` |
+| 13 | Qdrant＋Ollama＋SOP 索引 | `docker compose --profile rag up -d`、`docker compose exec ollama ollama pull granite-embedding:278m`、`python -m rag.index` | `python -m rag.search "鑽針斷了怎麼辦"` 第 1 名是 DRL-001 |
+| 14 | 檢索門檻 | `python -m rag.evaluate`，把建議門檻填進 `.env` 的 `SOP_MIN_SCORE`（granite 278m 是 0.60） | — |
+| 15 | MCP server | `python -m mcp_server.demo`，再依第 15 步設定 Claude Desktop | demo 每個工具都回 ok；Claude Desktop 工具選單有 `factory-assistant` 的 4 個工具 |
+| — | 跨工具問答 | `python -m mcp_server.demo cross`，再在 Claude Desktop 問「3 號機良率下降，可能是什麼原因？」 | 見第 15 步〈跨工具問答〉 |
+
+沒有 NVIDIA GPU 時，第 13 步改用 `docker compose -f docker-compose.yml -f docker-compose.cpu.yml --profile rag up -d`。
 
 ## 環境需求
 
@@ -1026,7 +1085,9 @@ SOP 格式檢查：tests/fixtures/sop（8 份）
 - **embedding**（D24，暫定）：IBM `granite-embedding:278m`（多語言、768 維），經 Ollama 在本機執行。**一定要寫 `:278m`**：`granite-embedding`（＝`:latest`）是 30M 的純英文模型。查證過程與 arctic-embed2 不納入的理由見 [`docs/embedding-research.md`](docs/embedding-research.md)。
 - **向量庫**（D23）：Qdrant，一個「切塊方式 × 模型」一個 collection（例如 `sop__heading__granite-embedding-278m`），不同模型的向量不會混在一起。
 
-設定都在 `.env`，全部有預設值：`EMBEDDING_PROVIDER`（`ollama`／`fake`）、`EMBEDDING_MODEL`、`QDRANT_URL`（預設 `http://127.0.0.1:6333`）、`OLLAMA_BASE_URL`（預設 `http://127.0.0.1:11434`）。D24／D40 檢查點換模型時只改 `EMBEDDING_MODEL`，再跑一次 `python -m rag.index`（會建立新的 collection，舊的保留）。
+設定都在 `.env`，全部有預設值：`EMBEDDING_PROVIDER`（`ollama`／`fake`）、`EMBEDDING_MODEL`、`QDRANT_URL`（預設 `http://127.0.0.1:6333`）、`OLLAMA_BASE_URL`（預設 `http://127.0.0.1:11434`）、`SOP_CHUNKING`（`fixed`／`heading`，預設 `fixed`）。
+
+> **切塊方式的預設值已改成 `fixed`**（ticket 16）：ticket 12 用 `granite-embedding:278m` 評估，fixed 的 doc Hit@1 是 0.80、章節 Hit@1 是 0.65，heading 分別是 0.70 和 0.50（[`docs/retrieval-eval.md`](docs/retrieval-eval.md) 第 6 節）。`rag.index`、`rag.search` 沒加 `--chunking` 時，以及 MCP 的 `search_sop`，都用 `SOP_CHUNKING` 指定的索引。本節下面的範例輸出是改預設之前錄的（heading），加 `--chunking heading` 可以重現。D24／D40 檢查點換模型時只改 `EMBEDDING_MODEL`，再跑一次 `python -m rag.index`（會建立新的 collection，舊的保留）。
 
 #### 啟動 Qdrant 與 Ollama
 
@@ -1557,8 +1618,8 @@ Claude Desktop 是 Windows 程式，不能直接執行 WSL 裡的 Python，所�
 
 ```bash
 echo "$WSL_DISTRO_NAME"   # 發行版名稱，例如 Ubuntu
-pwd                       # 在專案根目錄執行：專案路徑，例如 /home/tom/projects/manufacturing-ai-assistant-sidep
-which python              # venv 啟用時執行：venv 的 python，例如 /home/tom/projects/manufacturing-ai-assistant-sidep/.venv/bin/python
+pwd                       # 在專案根目錄執行：專案路徑，例如 /home/user/projects/manufacturing-ai-assistant-sidep
+which python              # venv 啟用時執行：venv 的 python，例如 /home/user/projects/manufacturing-ai-assistant-sidep/.venv/bin/python
 ```
 
 **Windows 端**：Claude Desktop →「Settings」→「Developer」→「Edit Config」，會打開 `%APPDATA%\Claude\claude_desktop_config.json`（例如 `C:\Users\<Windows 使用者>\AppData\Roaming\Claude\claude_desktop_config.json`）。內容改成（已有其他 server 時，把 `factory-assistant` 那一段加進 `mcpServers`）：
@@ -1570,16 +1631,16 @@ which python              # venv 啟用時執行：venv 的 python，例如 /hom
       "command": "wsl",
       "args": [
         "-d", "Ubuntu",
-        "--cd", "/home/tom/projects/manufacturing-ai-assistant-sidep",
+        "--cd", "/home/user/projects/manufacturing-ai-assistant-sidep",
         "--",
-        "/home/tom/projects/manufacturing-ai-assistant-sidep/.venv/bin/python", "-m", "mcp_server"
+        "/home/user/projects/manufacturing-ai-assistant-sidep/.venv/bin/python", "-m", "mcp_server"
       ]
     }
   }
 }
 ```
 
-要替換的值：`Ubuntu` → 你的發行版名稱；兩個 `/home/tom/projects/manufacturing-ai-assistant-sidep` → 你的專案路徑。存檔後**完全結束** Claude Desktop（系統匣圖示按右鍵 →「Quit」，只關視窗不算）再重新開啟。
+要替換的值：`Ubuntu` → 你的發行版名稱；兩個 `/home/user/projects/manufacturing-ai-assistant-sidep` → 你的專案路徑。存檔後**完全結束** Claude Desktop（系統匣圖示按右鍵 →「Quit」，只關視窗不算）再重新開啟。
 
 **Windows 與 WSL 的差異（D34）**：
 
@@ -1655,7 +1716,7 @@ python -m mcp_server.demo predict_machine_risk predict
 
 **事前準備**：
 
-1. Qdrant、Ollama 在跑，索引已建立（第 13 步）：`docker compose --profile rag up -d`、`python -m rag.index`。
+1. Qdrant、Ollama 在跑，索引已建立（第 13 步）：`docker compose --profile rag up -d`、`python -m rag.index`（用 `SOP_CHUNKING` 指定的切塊方式，預設 `fixed`；`search_sop` 也查同一個索引）。
 2. `.env` 的 `SOP_MIN_SCORE` 填入第 14 步 `python -m rag.evaluate` 對**目前模型**建議的門檻。留空時工具仍可用，但永遠回傳 5 段，並在結果裡附警告。
 
 驗證（不用 Claude Desktop）：
@@ -1682,6 +1743,35 @@ python -m mcp_server.demo search_sop
 
 - 「鑽孔斷針該怎麼處理？」→ 應呼叫 `search_sop`，步驟引用 `DRL-001` 與章節。
 - 「公司的請假流程是什麼？」→ 應回答 SOP 沒有涵蓋，而不是編一套流程。
+
+#### 跨工具問答（ticket 16，MVP 驗收）
+
+MVP 的終點：在 Claude Desktop 問一個需要**同時**查資料、跑預測、查 SOP 的問題，例如「3 號機良率下降，可能是什麼原因？」。server 的使用說明（`mcp_server/server.py` 的 `INSTRUCTIONS`）建議 Claude 依序做：
+
+1. `query_sql`：同一時段裡，3 號機和其他機台的故障率比較。全廠在資料後段的故障本來就比較少，所以要跨機台比，不能只看 3 號機自己的前後變化（`docs/schema.md` 第 4 節）。
+2. `query_sql`：3 號機的故障由哪些故障模式（`twf`、`hdf`、`pwf`、`osf`、`rnf`）組成，以及背後的讀值。
+3. `predict_machine_risk`：3 號機目前的風險。
+4. `search_sop`：用最主要的故障模式過濾（`related_failure`），查處置方式並引用出處。
+
+這裡的「良率」指沒有發生機台故障的讀值比例（AI4I 沒有良品／不良品的欄位）。
+
+**先不用 Claude Desktop 驗證整條路**（MySQL、預測 API、Qdrant、Ollama 都要在跑）：
+
+```bash
+python -m mcp_server.demo cross
+```
+
+它依序送出上面 4 個呼叫，第 4 步依第 2 步查到的最主要故障模式選擇過濾條件。預期：[1] 3 號機後段故障率最高，約 5.3%，其他機台約 1%～2%；[2] 列出各故障模式的筆數；[3] 一行風險摘要；[4] 至少一段 SOP，附 `cite_as`。
+
+**在 Claude Desktop 驗收**：完全結束再重開，然後問「3 號機良率下降，可能是什麼原因？」。好的回答應該包含：
+
+- 同一時段跨機台的故障率數字（3 號機和其他機台）；
+- 主要的故障模式與相關讀值；
+- 目前的風險（來自預測模型，提到門檻）；
+- 引用 SOP（`doc_id` 與章節）的處置步驟；
+- 說明 3 號機的情境是刻意設計的模擬資料。
+
+把對話逐字稿或截圖存進 [`docs/demo/`](docs/demo/)（說明見該資料夾的 `README.md`）。
 
 ## 測試
 
@@ -1723,7 +1813,10 @@ pytest
 | [`docs/experiments.md`](docs/experiments.md) | 模型實驗紀錄：設定、交叉驗證結果、模型選擇與門檻、最終測試集結果與解讀 |
 | [`docs/sop-format.md`](docs/sop-format.md) | SOP 文件格式：YAML 欄位、7 個章節、異常處理表格、數值來源，以及格式檢查器檢查什麼 |
 | [`docs/embedding-research.md`](docs/embedding-research.md) | embedding 模型查證（D24）：granite-embedding 的 Ollama 名稱、維度、授權、繁中支援；arctic-embed2 的基底權重；BAAI 與美國實體清單；Ollama `/api/embed` 格式 |
-| [`docs/retrieval-eval.md`](docs/retrieval-eval.md) | 檢索評估（D29）：題組、Hit@k／MRR 的算法、門檻校正規則；真實模型的比較表、門檻與結論（待擁有者本機執行） |
+| [`docs/retrieval-eval.md`](docs/retrieval-eval.md) | 檢索評估（D29）：題組、Hit@k／MRR 的算法、門檻校正規則；`granite-embedding:278m` 的比較表與結論（fixed 切塊、門檻 0.60） |
+| [`docs/design-tree.md`](docs/design-tree.md)、[`docs/adr/`](docs/adr/) | 設計決策 D1–D42 與重大決策紀錄（ADR） |
+| [`docs/demo/`](docs/demo/) | MVP 跨工具問答的對話逐字稿與截圖 |
+| [`.scratch/tickets/`](.scratch/tickets/) | 開發過程的作業票（垂直切分的 25 張票、相依圖、驗收條件）與驗收截圖 `evidence/`。保留下來當作開發紀錄，不是執行專案需要的檔案 |
 | [`docs/interview-notes.md`](docs/interview-notes.md) | 各模組設計取捨與面試追問清單 |
 | [`docs/tutorials/14-16-mcp-tools-and-mvp.md`](docs/tutorials/14-16-mcp-tools-and-mvp.md) | 教學（作業票 14–16）：MCP 預測工具的介面設計、`search_sop` 的「不知道就說不知道」、MVP 跨工具問答與 README 驗收導讀 |
 
@@ -1738,3 +1831,10 @@ pytest
 ## 關於模擬欄位
 
 AI4I 是合成資料，沒有機台編號與時間戳記。本專案的 `machine_id`、`reading_ts` 為**依固定規則產生的模擬欄位**，其中「3 號機後段故障率上升」是為了展示跨工具查詢而**刻意設計的情境**，規則見 [`docs/schema.md`](docs/schema.md) 第 4 節。感測數值與故障標記均未修改。
+
+## 授權
+
+程式碼以 [MIT 授權](LICENSE)釋出（D42）。授權只涵蓋本專案自己寫的程式與文件：
+
+- **AI4I 2020 資料集**不在 repo 裡（`data/raw/` 不進 git），使用時依它自己的 CC BY 4.0 授權並註明出處（見〈資料來源與引用〉）。
+- **`data/sop/` 的 SOP** 是為本專案撰寫的虛構文件，不是任何公司的真實作業程序。

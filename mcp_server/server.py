@@ -21,8 +21,21 @@ INSTRUCTIONS = (
     "for a machine's current failure risk and predict for what-if questions about sensor "
     "values (say that the result is hypothetical). Use search_sop for procedures (how to "
     "handle an abnormal situation) and cite doc_id and section; if it finds nothing, say the "
-    "SOPs do not cover it. machine_id and reading_ts are simulated "
-    "(say so when it matters). Answer in the user's language."
+    "SOPs do not cover it.\n\n"
+    "Diagnostic questions (\"machine 3's yield is dropping, why?\") need several tools. "
+    "Yield here means the share of readings without a machine failure. A good order: "
+    "(1) query_sql: the machine's failure rate against the other machines in the SAME period "
+    "(the whole plant fails less in the second half of the data, so compare across machines, "
+    "not only before/after); "
+    "(2) query_sql: which failure modes (twf, hdf, pwf, osf, rnf) make up its failures, and the "
+    "sensor values behind them (tool wear, torque, temperatures, speed); "
+    "(3) predict_machine_risk: its current risk; "
+    "(4) search_sop for the dominant failure mode (related_failure filter) to say what to do. "
+    "Then answer with the numbers, the likely cause, and the SOP steps with citations. "
+    "Separate facts from the data, model output and SOP text, and say what is uncertain.\n\n"
+    "machine_id and reading_ts are simulated, and machine 3's rising failure rate is a "
+    "deliberately designed demo scenario (ADR-003): say so when it matters. Answer in the "
+    "user's language."
 )
 
 

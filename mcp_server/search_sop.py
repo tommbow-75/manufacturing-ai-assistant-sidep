@@ -81,7 +81,7 @@ RelatedFailure = Annotated[Literal[FAILURE_CODES] | None,
 def register(server: MCPServer, settings: McpSettings, *, index_factory: IndexFactory | None = None) -> None:
     """Add search_sop. Tests pass an index_factory returning an in-memory index."""
     log = CallLog(settings.log_dir, "search_sop")
-    index = _LazyIndex(index_factory or (lambda: open_index(settings.rag)))
+    index = _LazyIndex(index_factory or (lambda: open_index(settings.rag, chunking=settings.rag.sop_chunking)))
 
     def search_sop(question: Question, process: Process = None,
                    related_failure: RelatedFailure = None) -> CallToolResult:
@@ -149,6 +149,7 @@ def answer(question: str, process: str | None, related_failure: str | None, sett
         "question": question,
         "filters": {"process": process, "related_failure": related_failure},
         "min_score": min_score,
+        "index": sop_index.collection,
         "found": len(results),
         "results": results,
     }
@@ -167,7 +168,7 @@ def answer(question: str, process: str | None, related_failure: str | None, sett
     if warnings:
         data["warnings"] = warnings
 
-    log.write(**args, status="ok", elapsed_ms=_ms(started), found=len(results), error=None,
+    log.write(**args, status="ok", elapsed_ms=_ms(started), index=sop_index.collection, found=len(results), error=None,
               hits=[{"doc_id": r["doc_id"], "section_path": r["section_path"], "score": r["score"]} for r in results])
     return CallToolResult(content=[TextContent(type="text", text=json.dumps(data, ensure_ascii=False))],
                           structured_content=data)

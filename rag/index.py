@@ -1,11 +1,11 @@
 """Build or refresh the SOP vector index (ticket 11).
 
-    python -m rag.index                     # data/sop, chunked by heading
-    python -m rag.index --chunking fixed    # the fixed-length baseline (own collection)
+    python -m rag.index                     # data/sop, chunked as SOP_CHUNKING says (default fixed)
+    python -m rag.index --chunking heading  # by section heading (own collection)
     python -m rag.index --dry-run           # chunk only: counts and lengths, no Qdrant, no model
 
 Settings come from .env (common.config.load_rag_settings): QDRANT_URL, EMBEDDING_PROVIDER,
-EMBEDDING_MODEL, OLLAMA_BASE_URL. Running it again only embeds and writes what changed, and
+EMBEDDING_MODEL, OLLAMA_BASE_URL, SOP_CHUNKING. Running it again only embeds and writes what changed, and
 removes the chunks of sections or files that are gone (rag.store). Exit code 0 = indexed,
 1 = a document fails the format check (nothing indexed), 2 = Qdrant / Ollama error.
 """
@@ -18,6 +18,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from common.config import load_rag_settings
 from rag.chunking import CHUNKERS, MAX_CHARS, OVERLAP_CHARS, load_sop
 from rag.embedding import EmbeddingError, FakeEmbedder
 from rag.sop_check import check_file, sop_files
@@ -26,7 +27,7 @@ from rag.store import SopIndex, VectorStoreError, open_index
 DEFAULT_SOP_DIR = "data/sop"
 METHODS = {
     "heading": f"依 ## 章節，超過 {MAX_CHARS} 字再細切，重疊約 {OVERLAP_CHARS} 字",
-    "fixed": f"固定 {MAX_CHARS} 字、重疊 {OVERLAP_CHARS} 字，不看標題（對照組）",
+    "fixed": f"固定 {MAX_CHARS} 字、重疊 {OVERLAP_CHARS} 字，不看標題（ticket 12 評估勝出，預設）",
 }
 
 
@@ -56,9 +57,16 @@ def main(argv: Sequence[str] | None = None,
          index_factory: Callable[..., SopIndex] = open_index) -> int:
     parser = argparse.ArgumentParser(prog="python -m rag.index", description="Index the SOPs into Qdrant.")
     parser.add_argument("sop_dir", nargs="?", default=DEFAULT_SOP_DIR, help=f"SOP folder (default: {DEFAULT_SOP_DIR})")
-    parser.add_argument("--chunking", choices=list(CHUNKERS), default="heading")
+    parser.add_argument("--chunking", choices=list(CHUNKERS),
+                        help="chunking method (default: SOP_CHUNKING in .env, else fixed)")
     parser.add_argument("--dry-run", action="store_true", help="only chunk and print counts and lengths")
     args = parser.parse_args(argv)
+    if args.chunking is None:
+        try:
+            args.chunking = load_rag_settings().sop_chunking
+        except ValueError as exc:
+            print(f"錯誤：{exc}", file=sys.stderr)
+            return 2
 
     folder = Path(args.sop_dir)
     if not folder.is_dir():
