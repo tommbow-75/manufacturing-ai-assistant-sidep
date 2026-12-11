@@ -201,6 +201,7 @@ th{font-size:14px;color:var(--mute);font-weight:500}
       </div>
       <div class="panel">
         <h3>③ 結果怎麼讀：最新一筆 vs 最近 N 筆</h3>
+        <p style="margin:0 0 8px"><code>last_n</code> 是 <code>predict_machine_risk</code> 的參數，意思是「從這台機台最新的讀值往回看幾筆」。工具撈出最新的 N 筆（預設 10、上限 50），每一筆各算一次失效機率，再整理成一份摘要。N=1 就只看最新一筆。</p>
         <p class="note">形狀依 12/10 的真實逐字稿：最近 20 筆裡 1 筆被標記，其餘都低於 0.13%。標記那一筆的位置是示意。拉動 <code>last_n</code>，看摘要怎麼變。</p>
         <div class="ctrl"><label for="ln">last_n（要評分的最新讀值數）</label><output id="lnv"></output><input type="range" id="ln" min="1" max="20" step="1" value="10"></div>
         <div class="fig" id="rfig" style="min-height:170px"></div>
