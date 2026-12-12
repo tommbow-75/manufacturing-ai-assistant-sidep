@@ -226,6 +226,7 @@ th{font-size:14px;color:var(--mute);font-weight:500}
     <div class="grid2" style="align-items:start">
       <div class="panel">
         <h3>① 門檻怎麼挑：保留答案，還是擋掉雜訊</h3>
+        <p style="margin:0 0 8px">這個門檻是 <code>.env</code> 的 <code>SOP_MIN_SCORE</code>，你設的是 <b>0.60</b>。它是 <code>search_sop</code> 的「最低相似度」：問題和 SOP 段落的餘弦相似度分數，低於它的段落就丟掉。它跟預測模型的故障門檻（0.20）是兩回事。</p>
         <p class="note">圓點是 20 個有答案的問題（正例）的最佳分數，叉叉是 8 個答不了的問題（負例）的最高分。分佈依 fixed 切塊 × granite 的真實統計（最小／中位數／最大值、保留與拒絕的題數）反推，單點數值為示意。</p>
         <div class="fig" id="thfig" style="min-height:170px"></div>
         <div class="ctrl"><label for="th">最低相似度門檻 SOP_MIN_SCORE</label><output id="thv"></output><input type="range" id="th" min="0.50" max="0.85" step="0.005" value="0.60"></div>
