@@ -243,7 +243,8 @@ th{font-size:14px;color:var(--mute);font-weight:500}
       <div class="panel">
         <h3>③ 過濾條件：問「主軸過熱」，加錯了會怎樣</h3>
         <p class="note">各份 SOP 的 <code>related_failures</code> 是真實的。過濾是精確比對，答案所在的文件被濾掉，結果就空了或答非所問。</p>
-        <p class="note" style="margin:0 0 8px"><b>這些代碼是什麼：</b>沿用 AI4I 資料集的故障模式。<code>TWF</code> 刀具磨耗故障、<code>HDF</code> 散熱故障（溫差太小且轉速太低）、<code>PWF</code> 功率故障（功率低於 3,500 W 或高於 9,000 W）、<code>OSF</code> 過載故障（磨耗 × 扭力超標）、<code>RNF</code> 隨機故障。<code>GENERAL</code> 不是故障模式，是這個專案加的標記：這份 SOP 通用，不限於特定故障。</p>
+        <p class="note" style="margin:0 0 8px"><b>DRL、EQP、QA 不是 AI4I 的資料。</b>它們是自己寫的虛構 SOP 的文件編號：DRL 鑽孔（drilling）、EQP 設備（equipment）、QA 品質（quality），後面接 3 位數字。AI4I 只提供感測讀值和故障標記，沒有任何 SOP。</p>
+        <p class="note" style="margin:0 0 8px"><b>下面的故障代碼是什麼：</b>沿用 AI4I 資料集的故障模式。<code>TWF</code> 刀具磨耗故障、<code>HDF</code> 散熱故障（溫差太小且轉速太低）、<code>PWF</code> 功率故障（功率低於 3,500 W 或高於 9,000 W）、<code>OSF</code> 過載故障（磨耗 × 扭力超標）、<code>RNF</code> 隨機故障。<code>GENERAL</code> 不是故障模式，是這個專案加的標記：這份 SOP 通用，不限於特定故障。</p>
         <div class="btnrow" id="ff"></div>
         <div id="fout"></div>
       </div>
