@@ -79,7 +79,7 @@
 - 回應：`{"model": "...", "embeddings": [[...], [...]], ...}`，`embeddings` 依輸入順序，每個輸入一個向量；另有 `prompt_eval_count`（輸入的 token 數）等欄位。官方文件說回傳的向量已做 L2 正規化（長度 1）。
 - 舊的 `/api/embeddings`（單一 `prompt`、回傳單一 `embedding`）是另一個端點，本專案不用。
 - 核對方式：官方 Python client `ollama` 0.6.3 的原始碼（`_client.py` 呼叫 `/api/embed`；`_types.py` 的 `EmbedRequest` 有 `input: Union[str, Sequence[str]]`、`EmbedResponse` 有 `embeddings: Sequence[Sequence[float]]`），以及 [Ollama API 文件：Generate embeddings](https://docs.ollama.com/api/embed)、[Embeddings 說明](https://docs.ollama.com/capabilities/embeddings)（經搜尋摘錄）。
-- **雲端未驗證**：雲端無法下載任何模型，真的呼叫只在擁有者本機做（README「SOP 向量索引與檢索」、`pytest -m ollama`）。
+- **雲端未驗證**：雲端無法下載任何模型，真的呼叫只在擁有者本機做（`docs/setup-guide.md`「SOP 向量索引與檢索」、`pytest -m ollama`）。
 
 ## 5. 依 ADR-001 的判斷
 
