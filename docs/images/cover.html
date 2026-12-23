@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- README 封面原始檔。修改後用瀏覽器以 1280x640、2 倍解析度截圖 #board（背景透明），輸出成 cover.png -->
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>README 封面</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Noto+Sans+TC:wght@500;700;900&display=block">
+<style>
+body{margin:0;background:transparent}
+svg{display:block;font-family:"Barlow Semi Condensed","Noto Sans TC",sans-serif;font-weight:500}
+.silk{fill:#F3F6EE}.gold{fill:#E3BC62}.cu{fill:none;stroke:#E3BC62;stroke-width:3.5;stroke-linejoin:round}
+.pour{fill:none;stroke:#137452;stroke-width:3.5;stroke-linejoin:round}.body{fill:#17211D}
+</style></head><body>
+<svg id="board" width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg">
+<mask id="holes"><rect width="1280" height="640" fill="#fff"/><circle cx="38" cy="38" r="9.5"/><circle cx="1242" cy="38" r="9.5"/><circle cx="38" cy="602" r="9.5"/><circle cx="1242" cy="602" r="9.5"/></mask>
+<g mask="url(#holes)"><rect width="1280" height="640" rx="22" fill="#0A5A3F"/>
+<g id="art"></g></g>
+<g class="silk">
+<text x="80" y="182" font-size="104" font-weight="900" style="font-family:'Noto Sans TC'">製造現場</text>
+<text x="84" y="302" font-size="104" font-weight="900" style="font-family:'Noto Sans TC'">AI 助理</text>
+<text x="82" y="366" font-size="33" font-weight="600">Manufacturing AI Assistant</text>
+<text x="82" y="412" font-size="23">PCB 製造情境的端到端學習專案</text>
+</g>
+<rect x="82" y="478" width="478" height="76" rx="6" fill="#F3F6EE"/>
+<text x="321" y="526" font-size="27" font-weight="700" fill="#0A5A3F" text-anchor="middle">3 號機良率下降，可能是什麼原因？</text>
+</svg>
+<script>
+const o=[], add=s=>o.push(s);
+const line=(p,c='cu')=>add(`<path class="${c}" d="M${p.map(q=>q.join(' ')).join('L')}"/>`);
+const pad=(x,y,w,h)=>add(`<rect class="gold" x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5"/>`);
+const text=(x,y,s,t,w=500,a='start')=>add(`<text class="silk" x="${x}" y="${y}" font-size="${s}" font-weight="${w}" text-anchor="${a}">${t}</text>`);
+// 四角安裝孔（中間由 mask 挖成透明）
+for(const x of [38,1242])for(const y of [38,602])
+  add(`<circle class="gold" cx="${x}" cy="${y}" r="17"/>`);
+// 主晶片：LLM 助理
+const X=612,Y=224,S=184,P=14,pin=i=>Y+15+i*P;
+// 三個工具，每個對應主晶片右側 4 支腳
+const T=[['查資料','query_sql','MySQL'],['跑預測','predict_machine_risk','FastAPI、scikit-learn'],['查 SOP','search_sop','Qdrant']];
+const IX=918,IW=258,IH=124,IY=[82,254,426],IP=26;
+T.forEach((t,k)=>{
+  const y0=IY[k];
+  for(let i=0;i<4;i++){
+    const a=pin(k*4+i), b=y0+23+i*IP, d=Math.abs(b-a);
+    const s=k==0?822+i*7:k==2?822+(3-i)*7:842;   // 錯開轉折點，走線不交叉
+    // 上下兩組差距大於水平空間時，中段走垂直，轉角保持 45 度
+    const g=b>a?1:-1, c=Math.min(9,d/2);
+    line([[X+S,a],[s,a],[s+c,a+g*c],[s+c,b-g*c],[s+2*c,b],[IX,b]]);
+    line([[IX+IW+10,b],[1280,b]],'pour');
+    pad(IX-15,b-5,17,10); pad(IX+IW-2,b-5,17,10);
+  }
+  add(`<rect class="body" x="${IX}" y="${y0}" width="${IW}" height="${IH}" rx="5"/>`);
+  text(IX+22,y0+44,31,t[0],700); text(IX+22,y0+76,23,t[1]); 
+  add(`<text x="${IX+22}" y="${y0+104}" font-size="20" fill="#A9BDB2">${t[2]}</text>`);
+});
+// 問題 → 主晶片下方 4 支腳
+for(let i=0;i<4;i++){// 內側走線先轉彎
+  const yy=498+(3-i)*12; const xx=X+57+(3-i)*P*1.7; line([[560,yy],[xx-9,yy],[xx,yy-9],[xx,Y+S+10]]);}
+for(let i=0;i<12;i++){pad(X-15,pin(i)-4,17,8);pad(X+S-2,pin(i)-4,17,8);pad(pin(i)-Y+X-4,Y-15,8,17);}
+for(let i=0;i<4;i++)pad(X+57+i*P*1.7-4,Y+S-2,8,17);
+add(`<rect class="body" x="${X}" y="${Y}" width="${S}" height="${S}" rx="6"/><circle cx="${X+20}" cy="${Y+20}" r="6" fill="#4A5A52"/>`);
+text(X+S/2,Y+88,38,'LLM 助理',700,'middle'); text(X+S/2,Y+124,21,'以 MCP 呼叫工具',500,'middle');
+document.getElementById('art').innerHTML=o.join('');
+</script></body></html>

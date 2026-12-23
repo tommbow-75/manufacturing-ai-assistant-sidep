@@ -1,3 +1,5 @@
+![製造現場 AI 助理封面：電路板上，「3 號機良率下降，可能是什麼原因？」連到 LLM 助理，再透過 MCP 分別查資料、跑預測、查 SOP](docs/images/cover.png)
+
 # 製造現場 AI 助理（Manufacturing AI Assistant）
 
 [![tests](https://github.com/tommbow-75/manufacturing-ai-assistant-sidep/actions/workflows/tests.yml/badge.svg)](https://github.com/tommbow-75/manufacturing-ai-assistant-sidep/actions/workflows/tests.yml)
