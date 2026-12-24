@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圖解 load_file</title>
+<meta name="claude:search" content="圖解 ETL 函式 load_file 的互動教學頁。上半部可以打字，看 SHA-256 指紋如何變化；下半部選五種情境，看流程走哪條路、資料表變成什麼樣。另有 upsert 賦值順序的對照圖、30 秒面試講法與自我檢查題。淺灰底、黑字、橘色標記。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111,#eceded);--soft:light-dark(#55585e,#a5a8ae);--plane:light-dark(#fff,#1f2124);--line:light-dark(#b9bcc2,#44474d);--hot:#ff4f00;--hotink:light-dark(#b83800,#ff8a50)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Geist,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+section,header{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+section>*,header>*{max-width:1160px;margin-inline:auto}
+.white{background:var(--plane)}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.1;font-weight:600;margin-block:0 12px}
+h2{font-size:clamp(25px,3.4vw,34px);line-height:1.2;font-weight:600;margin-block:0 10px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin-block:0 14px}
+section>p,header>p{max-width:1160px}
+section>p>span,header>p>span{display:block;max-width:68ch}
+code{font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+/* fingerprint machine */
+.machine{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:22px}
+.machine label{display:block;font-weight:500;margin-bottom:6px}
+input[type=text]{width:100%;height:48px;font:16px ui-monospace,Menlo,Consolas,monospace;padding:0 12px;border:1.5px solid var(--ink);border-radius:4px;background:var(--plane);color:var(--ink)}
+.print{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin-top:12px}
+.print i{font:500 clamp(13px,1.7vw,18px)/1 ui-monospace,Menlo,Consolas,monospace;aspect-ratio:1/1.25;display:grid;place-items:center;background:var(--plane);border-radius:2px}
+.print i.d{background:var(--hot);color:#111}
+#verdict{font-size:20px;font-weight:500;margin-top:18px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button{min-height:44px;padding:0 16px;font-family:inherit;font-size:16px;font-weight:500;border:1.5px solid var(--ink);border-radius:4px;background:none;color:var(--ink);cursor:pointer}
+button:hover{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:8px}
+.facts p,.two p{margin:0;font-size:16px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:22px}
+/* scenarios */
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-block:18px;border:0;padding:0}
+.pick label{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1.5px solid var(--ink);border-radius:4px;cursor:pointer;font-weight:500}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.pick label:has(:checked){background:var(--ink);color:var(--bg)}
+.pick label:has(:focus-visible){outline:3px solid var(--hot);outline-offset:2px}
+#why{font-size:18px;min-height:3.3em;max-width:68ch}
+.sim{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:36px;align-items:start}
+.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;position:relative}
+.lanes b{font-size:15px;padding-bottom:8px}
+.lanes div{padding:10px 12px;border-radius:4px;margin-bottom:12px;font-size:15px;line-height:1.45;border:1.5px dashed var(--line);color:var(--soft);position:relative}
+.lanes div code{display:block;font-size:13px}
+.lanes .on{border:1.5px solid var(--ink);background:var(--ink);color:var(--bg)}
+.lanes .bad{border:1.5px solid var(--hot);background:var(--hot);color:#111}
+.lanes .on:not(.end)::after,.lanes .bad:not(.end)::after{content:"";position:absolute;left:22px;bottom:-13.5px;width:2px;height:12px;background:var(--ink)}
+.full{grid-column:1/-1}.l{grid-column:1}.r{grid-column:2}
+.tx{grid-column:2;grid-row:5/9;border:2px solid var(--hot)!important;padding:10px 10px 0!important;color:var(--ink)!important}
+.tx>span{display:block;font-weight:500;color:var(--hotink);margin-bottom:8px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-bottom:22px}
+caption{text-align:start;font-weight:600;padding-bottom:4px}
+th,td{text-align:start;padding:7px 8px 7px 0;border-bottom:1px solid var(--line);font-weight:400;vertical-align:top}
+td code{white-space:nowrap}
+th{color:var(--soft);font-size:14px}
+td.hit{color:var(--hotink);font-weight:600}
+/* order */
+.order{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:20px}
+.order ol{list-style:none;padding:0;margin:0}
+.order li{padding:12px 0;border-top:1.5px solid var(--ink)}
+.order li p{margin:4px 0 0;font-size:16px}
+.order .out{font-size:18px;font-weight:600}
+.order .wrong .out{color:var(--hotink)}
+blockquote{margin:0 auto;font-size:clamp(18px,2.2vw,22px);line-height:1.7}
+details{border-top:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;padding:10px 0;font-weight:500;min-height:44px}
+small{font-size:14px;color:var(--soft);display:block}
+@media(max-width:820px){.sim{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.machine,.two,.order{grid-template-columns:minmax(0,1fr)}.lanes{gap:0 8px}.lanes div{padding:8px;font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+<h1>SHA-256 是一台指紋機</h1>
+<p><span>放進任何內容，它都吐出一串固定 64 個字的「指紋」。改改看下面的字，橘色格子就是兩枚指紋不同的地方。</span></p>
+<div class="machine">
+<div><label for="ta">內容甲（舊的一列）</label><input type="text" id="ta" value="1,M,1551,42.8" autocomplete="off"><div class="print" id="pa"></div></div>
+<div><label for="tb">內容乙（新的一列）</label><input type="text" id="tb" value="1,M,1551,42.9" autocomplete="off"><div class="print" id="pb"></div></div>
+</div>
+<p id="verdict" aria-live="polite"></p>
+<div class="row"><button id="same" type="button">讓乙跟甲一樣</button><button id="one" type="button">只把扭力改 0.1</button><button id="long" type="button">乙換成很長的內容</button></div>
+</header>
+
+<section class="white">
+<h2>你只需要記住四件事</h2>
+<div class="facts">
+<div><h3>相同內容，相同指紋</h3><p>今天算、明天算、換一台電腦算，結果都一樣。</p></div>
+<div><h3>差一點，全變</h3><p>扭力 42.8 改成 42.9，整串指紋面目全非，不會只差一個字。</p></div>
+<div><h3>長度固定</h3><p>一列字或整個 CSV 檔，指紋都是 64 個字，很好存、很好比。</p></div>
+<div><h3>只能單向</h3><p>從指紋推不回原文。所以它不是加密，加密是可以解回來的。</p></div>
+</div>
+<div class="two">
+<div><h3>用在整個檔案：<code>file_sha256</code></h3><p>問的是「這個檔案跟上次成功載入的一模一樣嗎？」一樣就整批跳過。</p></div>
+<div><h3>用在每一列：<code>row_hash</code></h3><p>問的是「這一列的內容有沒有變？」比一枚指紋，就不必逐欄比對十幾個欄位。</p></div>
+</div>
+</section>
+
+<section>
+<h2>選一個情境，看 load_file 走哪條路</h2>
+<p><span>想像倉庫收貨。左邊是「記錄本」，每次收貨都記一筆；右邊是「上架作業」，要嘛整批上架，要嘛整批退回。兩件事由兩條資料庫連線各自負責。</span></p>
+<fieldset class="pick" id="pick" aria-label="情境"></fieldset>
+<p id="why" aria-live="polite"></p>
+<div class="sim">
+<div class="lanes" id="lanes"></div>
+<div id="tables"></div>
+</div>
+<small>示意資料：為了好讀只放 3 列、4 個欄位，指紋只顯示前 6 個字。實際程式的 row_hash 涵蓋 sensor_readings 的全部資料欄位。</small>
+</section>
+
+<section class="white">
+<h2>row_hash 為什麼一定要最後才更新</h2>
+<p><span>MySQL 從左到右套用更新，後面的判斷會看到前面剛改過的值。舊列扭力 42.8，新檔案是 42.9：</span></p>
+<div class="order">
+<div><h3>正確：指紋放最後</h3><ol>
+<li><code>torque = IF(舊指紋 &lt;&gt; 新指紋, 新值, 舊值)</code><p>兩枚指紋不同，扭力改成 42.9。</p></li>
+<li><code>row_hash = 新指紋</code><p>值都換好了，才換指紋。</p></li>
+<li class="out">扭力 42.9，指紋是新的，兩者一致</li></ol></div>
+<div class="wrong"><h3>錯誤：指紋放最前</h3><ol>
+<li><code>row_hash = 新指紋</code><p>「舊指紋」已經被蓋掉了。</p></li>
+<li><code>torque = IF(新指紋 &lt;&gt; 新指紋, 新值, 舊值)</code><p>自己比自己，當然相同，扭力維持 42.8。</p></li>
+<li class="out">扭力還是 42.8，指紋卻是新的，而且沒有任何錯誤訊息</li></ol></div>
+</div>
+<p style="margin-top:18px"><span>更糟的是，之後重跑也救不回來：指紋已經相同，程式會一直以為這列沒變。</span></p>
+</section>
+
+<section>
+<h2>面試時這樣講</h2>
+<blockquote>「ETL 最怕重跑寫出重複資料，還有跑到一半留下半批資料。重複的問題，我用 udi 當主鍵做 upsert，同一筆永遠只有一列，再用 row_hash 判斷內容有沒有變。半批的問題，我把所有資料列和『這次成功』的標記放進同一個交易，要嘛全進，要嘛全退。執行紀錄走另一條連線，所以資料退回了，失敗原因還留著。最後，如果整個檔案的指紋跟上次成功的一樣，就直接跳過。」</blockquote>
+</section>
+
+<section class="white">
+<h2>自我檢查</h2>
+<p><span>先自己講出答案，再點開。</span></p>
+<details><summary>檔案沒變就跳過，那程式還有讀這個檔案嗎？</summary><p>有。要算指紋就得把檔案的位元組讀過一遍。省下的是解析、驗證和寫資料庫，那才是慢的部分。</p></details>
+<details><summary>拿掉 row_hash，重跑會不會出現重複資料？</summary><p>不會。防止重複的是主鍵 udi 加 upsert。row_hash 負責的是分辨「更新」和「未變動」，讓統計數字誠實，也避免沒變的列被重寫。</p></details>
+<details><summary>有一列資料是壞的，整批會失敗嗎？</summary><p>不會。壞列連同行號、原文、原因存進 etl_rejects，其他列照常載入。整批退回只發生在程式無法繼續時，例如缺少必要欄位或資料庫斷線。</p></details>
+<details><summary>為什麼失敗紀錄不能用同一條連線、同一個交易寫？</summary><p>rollback 會把交易裡的所有東西一起撤銷，失敗紀錄也會跟著消失，你就不知道發生過什麼事。</p></details>
+<details><summary>為什麼只跟「最近一次成功」比，不跟所有歷史比？</summary><p>假設先載入 A 檔，再載入 B 檔，資料庫現在是 B 的樣子。這時再給 A，它雖然以前成功過，但資料庫已經不是 A 了，必須重新載入。</p></details>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// SHA-256 (FIPS 180-4), written out so the page needs no library
+const K=[],H0=[];
+for(let n=2;K.length<64;n++){let p=true;for(let i=2;i*i<=n;i++)if(n%i===0){p=false;break}
+  if(p){const f=x=>((x-Math.floor(x))*4294967296)|0;if(H0.length<8)H0.push(f(Math.sqrt(n)));K.push(f(Math.cbrt(n)))}}
+const sha=s=>{
+  const b=[...new TextEncoder().encode(s)],n=b.length*8;b.push(128);while(b.length%64!==56)b.push(0);
+  for(let i=7;i>=0;i--)b.push(Math.floor(n/2**(8*i))&255);
+  const h=[...H0],r=(x,k)=>(x>>>k)|(x<<(32-k));
+  for(let o=0;o<b.length;o+=64){
+    const w=[];for(let i=0;i<16;i++)w[i]=(b[o+4*i]<<24)|(b[o+4*i+1]<<16)|(b[o+4*i+2]<<8)|b[o+4*i+3];
+    for(let i=16;i<64;i++){const x=w[i-15],y=w[i-2];w[i]=(w[i-16]+(r(x,7)^r(x,18)^(x>>>3))+w[i-7]+(r(y,17)^r(y,19)^(y>>>10)))|0}
+    let [a,c,d,e,f,g,j,k]=h;
+    for(let i=0;i<64;i++){const t=(k+(r(f,6)^r(f,11)^r(f,25))+((f&g)^(~f&j))+K[i]+w[i])|0,u=((r(a,2)^r(a,13)^r(a,22))+((a&c)^(a&d)^(c&d)))|0;
+      k=j;j=g;g=f;f=(e+t)|0;e=d;d=c;c=a;a=(t+u)|0}
+    [a,c,d,e,f,g,j,k].forEach((v,i)=>h[i]=(h[i]+v)|0)}
+  return h.map(v=>(v>>>0).toString(16).padStart(8,'0')).join('')};
+
+const prints=()=>{
+  const a=sha($('ta').value),b=sha($('tb').value);let n=0;
+  const cells=(x,y)=>[...x].map((c,i)=>`<i${c!==y[i]?' class="d"':''}>${c}</i>`).join('');
+  for(let i=0;i<64;i++)if(a[i]!==b[i])n++;
+  $('pa').innerHTML=cells(a,b);$('pb').innerHTML=cells(b,a);
+  $('verdict').textContent=n?`64 個字裡有 ${n} 個不同，所以：內容變了。`:'64 個字完全相同，所以：內容沒變。'};
+const setB=v=>{$('tb').value=v;$('tb').dispatchEvent(new Event('input',{bubbles:true}))};
+$('ta').addEventListener('input',prints);$('tb').addEventListener('input',prints);
+$('same').onclick=()=>setB($('ta').value);
+$('one').onclick=()=>{$('ta').value='1,M,1551,42.8';setB('1,M,1551,42.9')};
+$('long').onclick=()=>setB(Array.from({length:40},(_,i)=>`${i+1},M,1551,42.8`).join(' / '));
+prints();
+
+// a tiny load_file: same decisions as etl/load.py
+const base=[[1,'M',1551,'42.8'],[2,'L',1408,'46.3'],[3,'L',1498,'49.4']];
+const edit=(i,c,v)=>base.map((r,k)=>k===i?r.map((x,j)=>j===c?v:x):r);
+const load=(db,file,crash)=>{
+  const id=db.runs.length+1,fp=sha(file.join('\n')),ok=[...db.runs].reverse().find(r=>r.status==='success');
+  if(ok&&ok.fp===fp)return{rows:db.rows.map(r=>({...r,tag:'沒有碰'})),rej:[],runs:[...db.runs,{id,fp,status:'skipped',note:`跟第 ${ok.id} 次相同`}]};
+  const rows=db.rows.map(r=>({...r,tag:'檔案裡沒有'})),rej=[],n={新增:0,更新:0,未變動:0};
+  for(const [i,v] of file.entries()){
+    if(crash===i)return{rows:db.rows.map(r=>({...r,tag:'退回原狀'})),rej:[],runs:[...db.runs,{id,fp,status:'failed',note:'資料庫連線中斷'}]};
+    if(!/^\d+(\.\d)?$/.test(v[3])){rej.push({line:i+2,raw:v.join(','),why:`Torque [Nm]: not a decimal number: '${v[3]}'`});const o=rows.find(r=>r.v[0]===v[0]);if(o)o.tag='保留舊值';continue}
+    const h=sha(v.join('|')),old=rows.find(r=>r.v[0]===v[0]);
+    const tag=!old?'新增':old.h!==h?'更新':'未變動';n[tag]++;
+    if(!old)rows.push({v,h,tag});else{if(old.h!==h){old.v=v;old.h=h}old.tag=tag}}
+  return{rows,rej,runs:[...db.runs,{id,fp,status:'success',note:`新增 ${n.新增}、更新 ${n.更新}、未變動 ${n.未變動}、退回 ${rej.length}`}]}};
+const empty={rows:[],runs:[]},first=load(empty,base);
+const all=['fp','cmp','run','chk','up','ok','commit','rep'];
+const S=[
+ ['第一次載入',load(empty,base),all,'記錄本是空的，沒有「上次成功」可以比，所以每一列都是新增。資料和 success 標記一起提交。'],
+ ['同一個檔案再跑一次',load(first,base),['fp','cmp','skip'],'檔案指紋跟上次成功的一樣，內容不可能變，所以記一筆 skipped 就結束，右邊的上架作業完全沒開始。加上 --force 可以強制重跑。'],
+ ['改了一個扭力值',load(first,edit(0,3,'42.9')),all,'檔案指紋變了，所以要逐列看。只有第 1 列的 row_hash 不同，只更新那一列，另外兩列不動。'],
+ ['有一列是壞資料',load(first,edit(1,3,'abc')),all,'第 2 列的扭力是文字 abc，被送進退貨區 etl_rejects，附上行號、原文和原因。其他列照常處理，這次仍然算成功。'],
+ ['寫到一半斷線',load(first,edit(0,3,'42.9'),2),['fp','cmp','run','chk','up','back','fail'],'第 1 列其實已經改成 42.9 了，但還沒 commit 就出事，所以整批退回，資料庫跟沒跑過一樣。左邊的記錄本是另一條連線，failed 和原因留了下來。'],
+];
+const box=(k,cls,t,f)=>[k,cls,t,f];
+const N={fp:box('fp','full','算整個檔案的指紋','_file_sha256'),cmp:box('cmp','l','跟上次成功的指紋比','_latest_success'),
+ skip:box('skip','l','一樣：記 skipped，結束','_record_skip'),run:box('run','l','不同：記 running，開始上架','_start_run'),
+ chk:box('chk','','逐列驗證，壞列進退貨區','validator.check'),up:box('up','','好列算 row_hash，寫入或更新','_UPSERT_SQL'),
+ ok:box('ok','','把這次標成 success','_mark_success'),commit:box('commit','','全部一起生效','conn.commit'),
+ back:box('back','r','出錯：整批退回','conn.rollback'),fail:box('fail','l','記 failed 和原因','_record_failure'),
+ rep:box('rep','full','提交後才寫品質報告檔','_save_report_file')};
+const node=(k,on,row)=>{const [,c,t,f]=N[k],a=on.includes(k),bad=a&&(k==='back'||k==='fail');
+  return `<div class="${c} ${bad?'bad':a?'on':''} ${on.at(-1)===k||['run','up','back'].includes(k)&&k!=='up'||k==='commit'||(k==='up'&&!on.includes('ok'))||k==='cmp'?'end':''}"${row?` style="grid-row:${row}"`:''}>${t}<code>${f}</code></div>`};
+const show=i=>{
+  const [,d,on,why]=S[i];$('why').textContent=why;
+  $('lanes').innerHTML=node('fp',on,1)+'<b class="l" style="grid-row:2">連線一：記錄本</b><b class="r" style="grid-row:2">連線二：上架作業</b>'
+    +node('cmp',on,3)+node('skip',on,4)+node('run',on,5)
+    +`<div class="tx"><span>同一個交易</span>${['chk','up','ok','commit'].map(k=>node(k,on)).join('')}</div>`
+    +node('back',on,9)+node('fail',on,10)+node('rep',on,11);
+  const T=(cap,head,rows)=>`<table><caption>${cap}</caption><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.length?rows.join(''):`<tr><td colspan="${head.length}">（空的）</td></tr>`}</table>`;
+  $('tables').innerHTML=
+   T('感測資料 sensor_readings',['udi','轉速','扭力','row_hash','這次結果'],d.rows.map(r=>`<tr><td>${esc(r.v[0])}</td><td>${esc(r.v[2])}</td><td${r.tag==='更新'?' class="hit"':''}>${esc(r.v[3])}</td><td><code>${r.h.slice(0,6)}</code></td><td${['新增','更新','退回原狀'].includes(r.tag)?' class="hit"':''}>${r.tag}</td></tr>`))
+  +T('退貨區 etl_rejects',['行號','原文與原因'],d.rej.map(r=>`<tr><td>${r.line}</td><td class="hit">${esc(r.raw)}<br>${esc(r.why)}</td></tr>`))
+  +T('記錄本 etl_runs',['次','檔案指紋','狀態','說明'],d.runs.map((r,k)=>`<tr><td>${r.id}</td><td><code>${r.fp.slice(0,6)}</code></td><td${k===d.runs.length-1?' class="hit"':''}>${r.status}</td><td>${esc(r.note)}</td></tr>`))};
+$('pick').innerHTML=S.map(([n],i)=>`<label for="s${i}"><input type="radio" name="s" id="s${i}"${i===0?' checked':''}>${n}</label>`).join('');
+S.forEach((_,i)=>$('s'+i).addEventListener('change',()=>show(i)));
+show(0);
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
