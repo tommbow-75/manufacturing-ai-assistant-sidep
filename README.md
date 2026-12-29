@@ -100,6 +100,7 @@ docker compose --profile api --profile dashboard up -d --build
 
 - [安裝與操作手冊](docs/setup-guide.md)：完整步驟、預期輸出、疑難排解
 - [設計決策](docs/design-tree.md)與[重大決策紀錄（ADR）](docs/adr/)：為什麼這樣選、放棄了什麼
+- [系統資料流](docs/data-flow.md)：從 ETL 到 MCP 工具的 11 張資料流圖
 - [資料表設計](docs/schema.md)：ER 圖、驗證規則、模擬欄位規則
 - [SOP 格式](docs/sop-format.md)、[embedding 模型查證](docs/embedding-research.md)、[資料集說明](docs/ai4i-data-guide.html)
 
