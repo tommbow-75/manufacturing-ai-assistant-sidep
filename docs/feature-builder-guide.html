@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圖解 FeatureBuilder</title>
+<meta name="claude:search" content="圖解機器學習特徵步驟 FeatureBuilder 的互動教學頁。拉動六個感測值，看溫差、功率、磨耗乘扭力三個衍生特徵與十一個輸出欄位即時變化；另有樹模型切割圖、Pipeline 前後對照、逐行程式說明、30 秒面試講法與自我檢查題。淺灰底、黑字、橘色標記。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111,#eceded);--soft:light-dark(#55585e,#a5a8ae);--plane:light-dark(#fff,#1f2124);--line:light-dark(#b9bcc2,#44474d);--hot:#ff4f00;--hotink:light-dark(#b83800,#ff8a50)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Geist,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+section,header{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+section>*,header>*{max-width:1160px;margin-inline:auto}
+.white{background:var(--plane)}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.1;font-weight:600;margin-block:0 12px}
+h2{font-size:clamp(25px,3.4vw,34px);line-height:1.2;font-weight:600;margin-block:0 10px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin-block:0 14px}
+section>p>span,header>p>span{display:block;max-width:68ch}
+code{font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+small{font-size:14px;color:var(--soft);display:block}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-block:16px 20px}
+button{min-height:44px;padding:0 14px;font-family:inherit;font-size:16px;font-weight:500;border:1.5px solid var(--ink);border-radius:4px;background:none;color:var(--ink);cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bench{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:36px}
+.in label{display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:16px;margin-bottom:4px}
+.in output{font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--hot);cursor:pointer}
+fieldset{border:0;padding:0;margin:0 0 8px;display:flex;gap:8px;align-items:center;font-size:16px}
+fieldset span{flex:1}
+fieldset label{display:grid;place-items:center;width:44px;height:44px;margin:0;grid-template-columns:auto;border:1.5px solid var(--ink);border-radius:4px;font-weight:600;cursor:pointer}
+fieldset input{position:absolute;opacity:0;width:1px;height:1px}
+fieldset label:has(:checked){background:var(--ink);color:var(--bg)}
+fieldset label:has(:focus-visible){outline:3px solid var(--hot);outline-offset:2px}
+.g{margin-bottom:24px}
+.g header{padding:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px}
+.g header *{margin:0;max-width:none}
+.g strong{font-size:28px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.g strong.x{color:var(--hotink)}
+.bar{position:relative;height:30px;background:var(--plane);border-radius:3px;margin:6px 0 4px;overflow:hidden}
+.bar i{position:absolute;inset-block:0;background:repeating-linear-gradient(135deg,var(--hot) 0 3px,transparent 3px 9px);opacity:.75}
+.bar b{position:absolute;inset-block:0;width:6px;margin-left:-3px;background:var(--ink)}
+#say{font-size:20px;font-weight:500;min-height:3.2em;margin-top:8px}
+.cols{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:4px}
+.cols div{background:var(--plane);border-radius:3px;padding:10px 8px;font-size:15px}
+.cols div b{display:block;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.cols div code{font-size:13px;line-height:1.3;display:block;margin-top:2px}
+.cols .n{background:var(--ink);color:var(--bg)}
+.cap{display:grid;grid-template-columns:5fr 3fr 3fr;gap:4px;margin:18px auto 6px;font-size:15px;font-weight:500}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px;margin-top:20px}
+.two p{font-size:16px}
+figure{margin:0}figcaption{font-size:16px;margin-top:8px}
+svg{display:block;width:100%;height:auto}
+.res{display:grid;grid-template-columns:11em minmax(0,1fr);gap:8px 14px;align-items:center;margin-top:26px}
+.res div{height:40px;display:flex;align-items:center;padding-left:12px;font-weight:600;font-size:18px;background:var(--line);border-radius:3px}
+.res div.k{background:var(--ink);color:var(--bg)}
+.flow{display:grid;gap:14px}
+.flow div{border:1.5px solid var(--ink);border-radius:4px;padding:10px 12px;font-size:16px;line-height:1.45;position:relative;background:var(--bg)}
+.flow div+div::before{content:"";position:absolute;left:24px;top:-15.5px;width:2px;height:14px;background:var(--ink)}
+.flow .o{background:var(--hot);border-color:var(--hot);color:#111}
+.flow .w{border:2px solid var(--hot);display:grid;gap:14px;padding:12px}
+.flow .w>span{font-weight:500;color:var(--hotink)}
+.flow .w div:nth-of-type(1)::before{display:none}
+.lines{list-style:none;padding:0;margin:18px auto 0}
+.lines li{display:grid;grid-template-columns:3.2em minmax(0,1.25fr) minmax(0,1fr);gap:4px 16px;padding:11px 0;border-top:1px solid var(--line);font-size:16px}
+.lines li>span:first-child{color:var(--soft);font-variant-numeric:tabular-nums}
+.gate{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:16px}
+.gate p{font-size:16px;margin:0}
+.warn{border-top:3px solid var(--hot);padding-top:16px;margin-top:32px}
+.warn p{max-width:68ch}
+blockquote{margin:0 auto;font-size:clamp(18px,2.2vw,22px);line-height:1.7}
+details{border-top:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;padding:10px 0;font-weight:500;min-height:44px}
+details p{max-width:68ch}
+@media(max-width:900px){.cols{grid-template-columns:repeat(4,minmax(0,1fr))}.cap{display:none}}
+@media(max-width:680px){.bench,.two,.gate{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:repeat(2,minmax(0,1fr))}.lines li{grid-template-columns:2.6em minmax(0,1fr)}.lines li>span:last-child{grid-column:2}.res{grid-template-columns:minmax(0,1fr);gap:4px}}
+</style>
+</head>
+<body>
+<header>
+<h1>FeatureBuilder 把讀數變成線索</h1>
+<p><span>感測器給 6 個讀值，模型收到 11 個數字。多出來的關鍵是 3 個「算出來的線索」。拉動左邊，或直接按一個案例。</span></p>
+<div class="row" id="pre"></div>
+<div class="bench">
+<div class="in" id="in"></div>
+<div id="out"></div>
+</div>
+<p id="say" aria-live="polite"></p>
+<div class="cap"><span>5 個原始數字，照抄</span><span>3 個衍生特徵，算出來</span><span>產品等級拆成 3 格</span></div>
+<div class="cols" id="cols"></div>
+<small style="margin-top:12px">斜線區是 AI4I 資料集公開的故障規則，畫出來幫你理解。FeatureBuilder 只負責算數字，不判斷好壞；模型也沒有被告知這些界線，要自己從資料學。</small>
+</header>
+
+<section class="white">
+<h2>像醫生看 BMI，不只看體重</h2>
+<p><span>體重 80 公斤正常嗎？要看身高。BMI 就是把兩個數字合成一個有意義的指標。這三個特徵也一樣，每個都對應一種真實的故障原因。</span></p>
+<div class="gate">
+<div><h3>溫差 <code>temp_diff_k</code></h3><p>製程溫度 − 環境溫度。溫差太小，熱散不出去。對應散熱失效 HDF（規則還要加上轉速太低）。</p></div>
+<div><h3>功率 <code>power_w</code></h3><p>扭力 × 轉速 × 2π ÷ 60。太低切不動，太高會超載。對應功率異常 PWF。</p></div>
+<div><h3>負荷 <code>strain_min_nm</code></h3><p>刀具磨耗 × 扭力。舊刀還硬切就危險。對應過負荷 OSF，L、M、H 三種等級的上限不同。</p></div>
+</div>
+</section>
+
+<section>
+<h2>模型不能自己算嗎？很吃力</h2>
+<p><span>主力模型是樹，每次只能拿一個欄位切一刀，切出來都是橫線或直線。功率的界線卻是彎的。</span></p>
+<div class="two">
+<figure><svg viewBox="0 0 440 270" role="img" aria-label="只有扭力和轉速時，樹要用很多階梯去逼近彎曲的功率界線" id="f1"></svg><figcaption>只給扭力和轉速：要切很多刀，用階梯硬湊曲線，還是有縫。</figcaption></figure>
+<figure><svg viewBox="0 0 440 270" role="img" aria-label="直接給功率時，兩刀就切出正常範圍" id="f2"></svg><figcaption>直接給功率：兩刀就切乾淨。</figcaption></figure>
+</div>
+<div class="res"><span>有衍生特徵</span><div class="k" style="width:89.3%">0.893</div><span>只用原始欄位</span><div style="width:79.3%">0.793</div></div>
+<small style="margin-top:8px">PR-AUC，同一個模型、同一組 5 折，越高越好。5 折每一折都是有衍生特徵的較高（專案實驗紀錄）。</small>
+<div class="warn"><h3>這個進步要打折聽</h3><p>AI4I 是合成資料，故障本來就是用溫差、功率、磨耗 × 扭力這些規則產生的。我等於把出題公式的一部分給了模型，所以效果會被誇大。真實產線不會這麼漂亮，但「用領域知識做特徵」這個方法仍然成立。面試時主動講這句。</p></div>
+</section>
+
+<section class="white">
+<h2>它住在 Pipeline 裡，才是設計重點</h2>
+<p><span>食譜寫麵粉 200 克，你在家用杯子量，蛋糕還是做得出來，只是味道不對，而且沒有任何錯誤訊息。訓練和上線各算各的，就是這種錯，叫 training-serving skew。</span></p>
+<div class="two">
+<div><h3>危險：公式寫兩份</h3><div class="flow"><div>訓練程式：自己算功率（版本甲）</div><div>模型只認得版本甲的數字</div><div>API：另外再寫一次功率（版本乙）</div><div class="o">有人只改了其中一份，預測悄悄變錯</div></div></div>
+<div><h3>本專案：公式只有一份</h3><div class="flow"><div>API 只送 6 個原始讀值</div><div class="w"><span>同一個 Pipeline 檔案</span><div>① FeatureBuilder：6 個變 11 個</div><div>② 模型：11 個變故障機率</div></div><div>訓練、API、漂移監控都用這同一步</div></div></div>
+</div>
+<div class="warn"><h3>但它不是萬無一失</h3><p>存檔的 <code>.joblib</code> 只記下「我用的是 FeatureBuilder 這個類別」，沒有把公式存進去。如果存檔後有人改了 <code>ml/features.py</code> 的功率公式，舊模型載入時會用新公式，而且不會報錯。實測結果：欄位改名或換順序會報錯，公式改了則完全沒聲音。所以規矩是：<strong>改了 features.py，就要重新訓練模型。</strong></p></div>
+</section>
+
+<section>
+<h2>對照程式逐行看</h2>
+<p><span>核心是 <code>ml/features.py</code> 的 <code>transform()</code>，第 66 到 75 行：</span></p>
+<ol class="lines" id="lines"></ol>
+<div class="two">
+<div><h3><code>fit()</code> 什麼都不學（62 行）</h3><p>有些步驟要先看過訓練資料，例如標準化要先記住平均值。FeatureBuilder 只做加減乘，不需要記任何東西，所以 <code>fit</code> 檢查完欄位就直接回傳自己。好處是：一筆資料單獨算，或混在一批裡算，結果一定相同。</p></div>
+<div><h3><code>derived=False</code> 是對照開關（59 行）</h3><p>關掉就不輸出三個衍生特徵。上面 0.793 那個數字就是這樣測出來的：其他條件不動，只換這一項，才知道衍生特徵值多少。</p></div>
+</div>
+</section>
+
+<section class="white">
+<h2>有些欄位不准進來</h2>
+<div class="gate">
+<div><h3>故障模式 TWF、HDF、PWF…</h3><p>它們就是答案。拿來當特徵，等於考卷上印著解答，考滿分也沒用；上線時機器還沒壞，根本沒有這些值。這叫資料洩漏。</p></div>
+<div><h3><code>machine_id</code></h3><p>這是我模擬出來的，不是真實資訊。模型若學會「3 號機比較會壞」，學到的是我寫的規則。</p></div>
+<div><h3><code>udi</code>、產品編號、時間</h3><p>流水號和時間跟機器的物理狀態無關，模型只會背下巧合。</p></div>
+</div>
+</section>
+
+<section>
+<h2>面試時這樣講</h2>
+<blockquote>「FeatureBuilder 解決兩件事。第一，單看一個感測值常常看不出問題，要組合起來才看得到，所以我依照故障原因算了溫差、功率、磨耗乘扭力三個特徵，PR-AUC 從 0.793 升到 0.893。不過這是合成資料，效果會偏樂觀。第二，我把它做成 Pipeline 的第一步，跟模型一起存檔，API 只送原始讀值。這樣公式只有一份，避免訓練和上線算得不一樣。」</blockquote>
+</section>
+
+<section class="white">
+<h2>自我檢查</h2>
+<p><span>先自己講出答案，再點開。</span></p>
+<details><summary>扭力 60、轉速 1500，兩個都在平常範圍內，為什麼危險？</summary><p>功率是 60 × 1500 × 2π ÷ 60 ≈ 9,425 W，超過 9,000 W。專案用 ±3 標準差的管制法一次只看一個欄位，就抓不到這種，271 筆故障只抓到 49 筆。</p></details>
+<details><summary>這批資料全是 L 級產品，為什麼還要輸出 M 和 H 兩格？</summary><p>模型訓練時看的是固定 11 欄。如果有什麼等級才開什麼欄，單筆預測就只剩 9 欄，跟訓練時對不上。</p></details>
+<details><summary>為什麼不直接把 L、M、H 換成 1、2、3？</summary><p>那等於告訴模型「H 是 L 的三倍」。拆成三格 0 或 1，只表達「是不是」，不暗示大小倍數。這對邏輯迴歸尤其重要，因為它會拿數字去乘權重。</p></details>
+<details><summary>quality_type 傳進來是 X，會怎樣？</summary><p><code>_check()</code> 直接報錯。如果放行，三格會全部是 0，模型照樣給出一個機率，但那是沒有意義的數字。</p></details>
+<details><summary>公式放在 Pipeline 裡，是不是就絕對不會有 skew？</summary><p>不是。它消除了「寫兩份」這個最常見的原因，但存檔不含公式本身，所以改了 features.py 還是要重新訓練。</p></details>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i),f=(x,d=0)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const I=[['air','環境溫度',295,305,.1,'K',1],['proc','製程溫度',305,314,.1,'K',1],['rpm','轉速',1150,2900,1,'rpm',0],['tq','扭力',4,76,.1,'Nm',1],['wear','刀具磨耗',0,250,1,'分鐘',0]];
+const P=[['正常的一筆',['M',298.1,308.6,1551,42.8,0],'這是 AI4I 的第 1 筆真實資料。三個線索都在安全區。'],
+ ['散熱不良',['L',302,310.2,1350,45,60],'每個讀值都不誇張，但溫差只剩 8.2 K，加上轉速低於 1,380，熱散不出去。'],
+ ['功率超載',['M',300,310,1500,60,30],'扭力 60、轉速 1500 都在平常範圍內，乘起來功率卻超過 9,000 W。'],
+ ['舊刀硬切',['L',300,310,1400,58,195],'磨耗 195 和扭力 58 單看都還好，相乘就超過 L 級的上限 11,000。'],
+ ['同樣條件，換成 H 級',['H',300,310,1400,58,195],'數字跟「舊刀硬切」完全一樣，但 H 級上限是 13,000，所以沒碰到界線。這就是模型也需要產品等級的原因。']];
+$('pre').innerHTML=P.map((p,i)=>`<button type="button" id="p${i}">${p[0]}</button>`).join('');
+$('in').innerHTML=`<fieldset><span>產品等級</span>${['L','M','H'].map(q=>`<label for="q${q}"><input type="radio" name="q" id="q${q}"${q==='M'?' checked':''}>${q}</label>`).join('')}</fieldset>`
+ +I.map(([k,n,a,b,s],i)=>`<label for="${k}"><span>${n}</span><output id="o_${k}"></output><input type="range" id="${k}" min="${a}" max="${b}" step="${s}" value="${P[0][1][i+1]}"></label>`).join('');
+const LIM={L:11000,M:12000,H:13000};
+const draw=()=>{
+  const [air,proc,rpm,tq,wear]=I.map(([k])=>+$(k).value),q=['L','M','H'].find(x=>$('q'+x).checked);
+  I.forEach(([k,,,,,u,d])=>$('o_'+k).textContent=f(+$(k).value,d)+' '+u);
+  const t=proc-air,w=tq*rpm*2*Math.PI/60,s=wear*tq,L=LIM[q];
+  const hdf=t<8.6-1e-9&&rpm<1380,pwf=w<3500||w>9000,osf=s>L;
+  const bar=(v,max,z)=>`<div class="bar">${z.map(([a,b])=>`<i style="left:${a/max*100}%;width:${(b-a)/max*100}%"></i>`).join('')}<b style="left:${Math.min(99,Math.max(1,v/max*100))}%"></b></div>`;
+  $('out').innerHTML=[
+   ['溫差',`${f(proc,1)} − ${f(air,1)}`,f(t,1)+' K',hdf,bar(t,16,[[0,8.6]]),`小於 8.6 K，而且轉速低於 1,380 才危險（目前 ${f(rpm)}）`],
+   ['功率',`${f(tq,1)} × ${f(rpm)} × 2π ÷ 60`,f(w)+' W',pwf,bar(w,16000,[[0,3500],[9000,16000]]),'低於 3,500 或高於 9,000 W 危險'],
+   ['磨耗 × 扭力',`${f(wear)} × ${f(tq,1)}`,f(s)+' min·Nm',osf,bar(s,19000,[[L,19000]]),`${q} 級上限 ${f(L)}`]
+  ].map(([n,e,v,x,b,c])=>`<div class="g"><header><h3>${n}<small>${e}</small></h3><strong class="${x?'x':''}">${v}</strong></header>${b}<small>${c}</small></div>`).join('');
+  const hit=[hdf&&'散熱失效 HDF',pwf&&'功率異常 PWF',osf&&'過負荷 OSF'].filter(Boolean);
+  const m=P.findIndex(([,v])=>v[0]===q&&[air,proc,rpm,tq,wear].every((x,i)=>Math.abs(x-v[i+1])<1e-6));
+  P.forEach((_,i)=>$('p'+i).setAttribute('aria-pressed',i===m));
+  $('say').textContent=(m>=0?P[m][2]:hit.length?'碰到故障規則了。':'三個線索都沒有碰到故障規則。')+(hit.length?` 對應：${hit.join('、')}。`:'');
+  $('cols').innerHTML=[['air_temp_k',f(air,1)],['process_temp_k',f(proc,1)],['rotational_speed_rpm',f(rpm)],['torque_nm',f(tq,1)],['tool_wear_min',f(wear)],
+   ['temp_diff_k',f(t,1),1],['power_w',f(w),1],['strain_min_nm',f(s),1],...['L','M','H'].map(x=>['quality_type_'+x,q===x?1:0])]
+   .map(([n,v,k])=>`<div${k?' class="n"':''}><b>${v}</b><code>${n.replace(/_/g,'_<wbr>')}</code></div>`).join('')};
+P.forEach(([,v],i)=>$('p'+i).onclick=()=>{$('q'+v[0]).checked=true;I.forEach(([k],j)=>$(k).value=v[j+1]);
+  ['qL','qM','qH',...I.map(x=>x[0])].forEach(k=>$(k).dispatchEvent(new Event('input',{bubbles:true})))});
+$('in').addEventListener('input',draw);$('in').addEventListener('change',draw);draw();
+
+// how a tree cuts: torque x rpm plane, power limits as curves
+const X=r=>50+(r-1200)/1500*370,Y=t=>232-(t-0)/80*215,c=2*Math.PI/60,tx=(x,y,s,a='start',w=400)=>`<text x="${x}" y="${y}" font-size="14" font-weight="${w}" text-anchor="${a}" fill="currentColor">${s}</text>`;
+const curve=p=>Array.from({length:61},(_,i)=>1200+i*25).map(r=>[X(r),Y(p/(r*c))]);
+const pts=a=>a.map(q=>q.map(v=>v.toFixed(1)).join()).join(' ');
+const stair=(p,n)=>{const o=[];for(let i=0;i<n;i++){const a=1200+1500*i/n,b=1200+1500*(i+1)/n,y=Y(p/((a+b)/2*c));o.push([X(a),y],[X(b),y])}return o};
+$('f1').innerHTML=`<polygon points="${pts(curve(9000))} ${pts(curve(3500).reverse())}" fill="var(--plane)"/>`
+ +[9000,3500].map(p=>`<polyline points="${pts(curve(p))}" fill="none" stroke="currentColor" stroke-width="2"/><polyline points="${pts(stair(p,7))}" fill="none" stroke="var(--hot)" stroke-width="3"/>`).join('')
+ +`<path d="M50 10V232H420" fill="none" stroke="currentColor" stroke-width="1.5"/>`+tx(420,256,'轉速','end')+tx(8,24,'扭力')+tx(235,158,'功率正常',"middle",600)+tx(410,34,'太高','end')+tx(62,222,'太低');
+const Z=w=>30+w/12500*380;
+$('f2').innerHTML=`<rect x="${Z(0)}" y="100" width="380" height="64" fill="var(--line)"/><rect x="${Z(3500)}" y="100" width="${Z(9000)-Z(3500)}" height="64" fill="var(--plane)"/>`
+ +[3500,9000].map(w=>`<path d="M${Z(w)} 78V186" stroke="var(--hot)" stroke-width="4"/>`+tx(Z(w),208,f(w)+' W','middle')).join('')
+ +tx((Z(3500)+Z(9000))/2,138,'功率正常','middle',600)+tx(Z(1750),138,'太低','middle')+tx(Z(10750),138,'太高','middle')+tx(Z(12500),256,'功率','end');
+
+$('lines').innerHTML=[
+ [67,'_check(X)','先檢查：缺欄位、等級不是 L／M／H 就報錯，不偷偷補值'],
+ [68,'out = X[NUMERIC_COLUMNS].astype(float)…','抄下 5 個原始數字，其他多餘的欄位自動被忽略'],
+ [69,'out["temp_diff_k"] = process − air','溫差'],
+ [70,'out["power_w"] = power_w(torque, rpm)','功率。公式獨立成 36 行的 power_w()，儀表板的管制圖也呼叫它，不另寫一份'],
+ [71,'out["strain_min_nm"] = wear * torque','磨耗 × 扭力'],
+ ['73–74','out[column] = (quality_type == t)','L、M、H 各一格，是就填 1，不是就填 0（one-hot）'],
+ [75,'return out[self._names()]','照固定順序輸出 11 欄，順序跟訓練時一樣'],
+].map(([n,a,b])=>`<li><span>${n}</span><code>${a.replace(/</g,'&lt;')}</code><span>${b}</span></li>`).join('');
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
