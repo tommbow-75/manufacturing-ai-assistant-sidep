@@ -50,7 +50,7 @@ CSV ─▶ ① load_file ─▶ MySQL ─▶ ③ select ─▶ ④ 門檻 ─▶
 **一句話目的**：把原始感測值轉成模型吃的特徵，而且**這個轉換住在 Pipeline 裡面**，訓練和上線共用同一份公式，避免算得不一樣。
 
 **30 秒講法**
-「ML 專案最常見的暗坑是 training-serving skew：訓練時用一套公式算特徵，上線時又寫一遍，久了就對不上。我把特徵計算做成 sklearn transformer，放進 Pipeline 一起 `joblib` 存檔。API 只收原始讀值，特徵怎麼算完全不外露。三個衍生特徵各對應一種故障規則：溫差對應散熱失效 HDF、扭力×轉速得到功率對應 PWF、磨耗×扭力對應過載 OSF。」
+「ML 專案最常見的暗坑是訓練與服務不一致（training-serving skew）：訓練時用一套公式算特徵，上線時又寫一遍，久了就對不上。我把特徵計算做成 sklearn transformer，放進 Pipeline 一起 `joblib` 存檔。API 只收原始讀值，特徵怎麼算完全不外露。三個衍生特徵各對應一種故障規則：溫差對應散熱不良 HDF、扭力×轉速得到功率對應 PWF、磨耗×扭力對應過負荷 OSF。」
 
 **程式裡要指得出來的地方**
 - 模組開頭註解：**故障模式欄位、machine_id、udi 都不是特徵**。故障模式就是答案本身（leakage），machine_id 是模擬的（ADR-003）。

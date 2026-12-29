@@ -89,18 +89,18 @@ details p{max-width:68ch}
 <div id="out"></div>
 </div>
 <p id="say" aria-live="polite"></p>
-<div class="cap"><span>5 個原始數字，照抄</span><span>3 個衍生特徵，算出來</span><span>產品等級拆成 3 格</span></div>
+<div class="cap"><span>5 個原始數字，照抄</span><span>3 個衍生特徵，算出來</span><span>品質等級拆成 3 格</span></div>
 <div class="cols" id="cols"></div>
 <small style="margin-top:12px">斜線區是 AI4I 資料集公開的故障規則，畫出來幫你理解。FeatureBuilder 只負責算數字，不判斷好壞；模型也沒有被告知這些界線，要自己從資料學。</small>
 </header>
 
 <section class="white">
 <h2>像醫生看 BMI，不只看體重</h2>
-<p><span>體重 80 公斤正常嗎？要看身高。BMI 就是把兩個數字合成一個有意義的指標。這三個特徵也一樣，每個都對應一種真實的故障原因。</span></p>
+<p><span>體重 80 公斤正常嗎？要看身高。BMI 就是把兩個數字合成一個有意義的指標。這三個特徵也一樣，每個都對應一種故障模式。</span></p>
 <div class="gate">
-<div><h3>溫差 <code>temp_diff_k</code></h3><p>製程溫度 − 環境溫度。溫差太小，熱散不出去。對應散熱失效 HDF（規則還要加上轉速太低）。</p></div>
+<div><h3>溫差 <code>temp_diff_k</code></h3><p>製程溫度 − 環境溫度。溫差太小，熱散不出去。對應散熱不良 HDF（規則還要加上轉速太低）。</p></div>
 <div><h3>功率 <code>power_w</code></h3><p>扭力 × 轉速 × 2π ÷ 60。太低切不動，太高會超載。對應功率異常 PWF。</p></div>
-<div><h3>負荷 <code>strain_min_nm</code></h3><p>刀具磨耗 × 扭力。舊刀還硬切就危險。對應過負荷 OSF，L、M、H 三種等級的上限不同。</p></div>
+<div><h3>磨耗 × 扭力 <code>strain_min_nm</code></h3><p>舊刀還硬切就危險。對應過負荷 OSF，L、M、H 三種品質等級的上限不同。</p></div>
 </div>
 </section>
 
@@ -118,7 +118,7 @@ details p{max-width:68ch}
 
 <section class="white">
 <h2>它住在 Pipeline 裡，才是設計重點</h2>
-<p><span>食譜寫麵粉 200 克，你在家用杯子量，蛋糕還是做得出來，只是味道不對，而且沒有任何錯誤訊息。訓練和上線各算各的，就是這種錯，叫 training-serving skew。</span></p>
+<p><span>食譜寫麵粉 200 克，你在家用杯子量，蛋糕還是做得出來，只是味道不對，而且沒有任何錯誤訊息。訓練和上線各算各的，就是這種錯，叫訓練與服務不一致（training-serving skew）。</span></p>
 <div class="two">
 <div><h3>危險：公式寫兩份</h3><div class="flow"><div>訓練程式：自己算功率（版本甲）</div><div>模型只認得版本甲的數字</div><div>API：另外再寫一次功率（版本乙）</div><div class="o">有人只改了其中一份，預測悄悄變錯</div></div></div>
 <div><h3>本專案：公式只有一份</h3><div class="flow"><div>API 只送 6 個原始讀值</div><div class="w"><span>同一個 Pipeline 檔案</span><div>① FeatureBuilder：6 個變 11 個</div><div>② 模型：11 個變故障機率</div></div><div>訓練、API、漂移監控都用這同一步</div></div></div>
@@ -140,37 +140,37 @@ details p{max-width:68ch}
 <h2>有些欄位不准進來</h2>
 <div class="gate">
 <div><h3>故障模式 TWF、HDF、PWF…</h3><p>它們就是答案。拿來當特徵，等於考卷上印著解答，考滿分也沒用；上線時機器還沒壞，根本沒有這些值。這叫資料洩漏。</p></div>
-<div><h3><code>machine_id</code></h3><p>這是我模擬出來的，不是真實資訊。模型若學會「3 號機比較會壞」，學到的是我寫的規則。</p></div>
-<div><h3><code>udi</code>、產品編號、時間</h3><p>流水號和時間跟機器的物理狀態無關，模型只會背下巧合。</p></div>
+<div><h3>機台編號 <code>machine_id</code></h3><p>這是專案加上的模擬欄位，不是原始資料。模型若學會「3 號機比較會壞」，學到的是我寫的規則。</p></div>
+<div><h3><code>udi</code>、Product ID、時間</h3><p>流水號和時間跟機器的物理狀態無關，模型只會背下巧合。</p></div>
 </div>
 </section>
 
 <section>
 <h2>面試時這樣講</h2>
-<blockquote>「FeatureBuilder 解決兩件事。第一，單看一個感測值常常看不出問題，要組合起來才看得到，所以我依照故障原因算了溫差、功率、磨耗乘扭力三個特徵，PR-AUC 從 0.793 升到 0.893。不過這是合成資料，效果會偏樂觀。第二，我把它做成 Pipeline 的第一步，跟模型一起存檔，API 只送原始讀值。這樣公式只有一份，避免訓練和上線算得不一樣。」</blockquote>
+<blockquote>「FeatureBuilder 解決兩件事。第一，單看一個感測值常常看不出問題，要組合起來才看得到，所以我依照故障成因算了溫差、功率、磨耗乘扭力三個特徵，PR-AUC 從 0.793 升到 0.893。不過這是合成資料，效果會偏樂觀。第二，我把它做成 Pipeline 的第一步，跟模型一起存檔，API 只送原始讀值。這樣公式只有一份，避免訓練與服務不一致。」</blockquote>
 </section>
 
 <section class="white">
 <h2>自我檢查</h2>
 <p><span>先自己講出答案，再點開。</span></p>
-<details><summary>扭力 60、轉速 1500，兩個都在平常範圍內，為什麼危險？</summary><p>功率是 60 × 1500 × 2π ÷ 60 ≈ 9,425 W，超過 9,000 W。專案用 ±3 標準差的管制法一次只看一個欄位，就抓不到這種，271 筆故障只抓到 49 筆。</p></details>
+<details><summary>扭力 60、轉速 1500，兩個都在平常範圍內，為什麼危險？</summary><p>功率是 60 × 1500 × 2π ÷ 60 ≈ 9,425 W，超過 9,000 W。專案的對照基準 SPC ±3σ 規則一次只看一個欄位，就抓不到這種，271 筆故障只抓到 49 筆。</p></details>
 <details><summary>這批資料全是 L 級產品，為什麼還要輸出 M 和 H 兩格？</summary><p>模型訓練時看的是固定 11 欄。如果有什麼等級才開什麼欄，單筆預測就只剩 9 欄，跟訓練時對不上。</p></details>
 <details><summary>為什麼不直接把 L、M、H 換成 1、2、3？</summary><p>那等於告訴模型「H 是 L 的三倍」。拆成三格 0 或 1，只表達「是不是」，不暗示大小倍數。這對邏輯迴歸尤其重要，因為它會拿數字去乘權重。</p></details>
 <details><summary>quality_type 傳進來是 X，會怎樣？</summary><p><code>_check()</code> 直接報錯。如果放行，三格會全部是 0，模型照樣給出一個機率，但那是沒有意義的數字。</p></details>
-<details><summary>公式放在 Pipeline 裡，是不是就絕對不會有 skew？</summary><p>不是。它消除了「寫兩份」這個最常見的原因，但存檔不含公式本身，所以改了 features.py 還是要重新訓練。</p></details>
+<details><summary>公式放在 Pipeline 裡，是不是就絕對不會有訓練與服務不一致？</summary><p>不是。它消除了「寫兩份」這個最常見的原因，但存檔不含公式本身，所以改了 features.py 還是要重新訓練。</p></details>
 </section>
 
 <script>
 {
 const $=i=>document.getElementById(i),f=(x,d=0)=>x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const I=[['air','環境溫度',295,305,.1,'K',1],['proc','製程溫度',305,314,.1,'K',1],['rpm','轉速',1150,2900,1,'rpm',0],['tq','扭力',4,76,.1,'Nm',1],['wear','刀具磨耗',0,250,1,'分鐘',0]];
-const P=[['正常的一筆',['M',298.1,308.6,1551,42.8,0],'這是 AI4I 的第 1 筆真實資料。三個線索都在安全區。'],
+const P=[['正常的一筆',['M',298.1,308.6,1551,42.8,0],'這是 AI4I 原始資料的第 1 筆。三個線索都在安全區。'],
  ['散熱不良',['L',302,310.2,1350,45,60],'每個讀值都不誇張，但溫差只剩 8.2 K，加上轉速低於 1,380，熱散不出去。'],
  ['功率超載',['M',300,310,1500,60,30],'扭力 60、轉速 1500 都在平常範圍內，乘起來功率卻超過 9,000 W。'],
  ['舊刀硬切',['L',300,310,1400,58,195],'磨耗 195 和扭力 58 單看都還好，相乘就超過 L 級的上限 11,000。'],
- ['同樣條件，換成 H 級',['H',300,310,1400,58,195],'數字跟「舊刀硬切」完全一樣，但 H 級上限是 13,000，所以沒碰到界線。這就是模型也需要產品等級的原因。']];
+ ['同樣條件，換成 H 級',['H',300,310,1400,58,195],'數字跟「舊刀硬切」完全一樣，但 H 級上限是 13,000，所以沒碰到界線。這就是模型也需要品質等級的原因。']];
 $('pre').innerHTML=P.map((p,i)=>`<button type="button" id="p${i}">${p[0]}</button>`).join('');
-$('in').innerHTML=`<fieldset><span>產品等級</span>${['L','M','H'].map(q=>`<label for="q${q}"><input type="radio" name="q" id="q${q}"${q==='M'?' checked':''}>${q}</label>`).join('')}</fieldset>`
+$('in').innerHTML=`<fieldset><span>品質等級</span>${['L','M','H'].map(q=>`<label for="q${q}"><input type="radio" name="q" id="q${q}"${q==='M'?' checked':''}>${q}</label>`).join('')}</fieldset>`
  +I.map(([k,n,a,b,s],i)=>`<label for="${k}"><span>${n}</span><output id="o_${k}"></output><input type="range" id="${k}" min="${a}" max="${b}" step="${s}" value="${P[0][1][i+1]}"></label>`).join('');
 const LIM={L:11000,M:12000,H:13000};
 const draw=()=>{
@@ -184,7 +184,7 @@ const draw=()=>{
    ['功率',`${f(tq,1)} × ${f(rpm)} × 2π ÷ 60`,f(w)+' W',pwf,bar(w,16000,[[0,3500],[9000,16000]]),'低於 3,500 或高於 9,000 W 危險'],
    ['磨耗 × 扭力',`${f(wear)} × ${f(tq,1)}`,f(s)+' min·Nm',osf,bar(s,19000,[[L,19000]]),`${q} 級上限 ${f(L)}`]
   ].map(([n,e,v,x,b,c])=>`<div class="g"><header><h3>${n}<small>${e}</small></h3><strong class="${x?'x':''}">${v}</strong></header>${b}<small>${c}</small></div>`).join('');
-  const hit=[hdf&&'散熱失效 HDF',pwf&&'功率異常 PWF',osf&&'過負荷 OSF'].filter(Boolean);
+  const hit=[hdf&&'散熱不良 HDF',pwf&&'功率異常 PWF',osf&&'過負荷 OSF'].filter(Boolean);
   const m=P.findIndex(([,v])=>v[0]===q&&[air,proc,rpm,tq,wear].every((x,i)=>Math.abs(x-v[i+1])<1e-6));
   P.forEach((_,i)=>$('p'+i).setAttribute('aria-pressed',i===m));
   $('say').textContent=(m>=0?P[m][2]:hit.length?'碰到故障規則了。':'三個線索都沒有碰到故障規則。')+(hit.length?` 對應：${hit.join('、')}。`:'');
